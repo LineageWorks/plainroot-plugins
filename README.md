@@ -7,14 +7,16 @@ worker for each configured widget instance.
 
 ## Desktop preset
 
-| Widget | Position (x, y) | Size | Settings |
+| Widget | Position (x, y) | Size (width × height) | Settings |
 | --- | --- | --- | --- |
-| Clock | 24, 24 | 204 × 100 | Local time in 24-hour format |
-| Weather | 24, 140 | 296 × 280 | Current conditions and a two-day forecast for Nazareth, Israel |
-| Sound Visualizer | 24, 444 | 342 × 104 | 24 bars from the selected PipeWire source, or the default output monitor |
+| Clock | 1.76%, 3.125% | 14.93% × 13.02% | Local time in 24-hour format |
+| Weather | 1.76%, 18.23% | 21.67% × 36.46% | Current conditions and a two-day forecast for Nazareth, Israel |
+| Sound Visualizer | 1.76%, 57.81% | 25.04% × 13.54% | 24 bars from the selected PipeWire source, or the default output monitor |
 
-Positions are measured in logical pixels from the top left of the selected
-output. The preset uses the leftmost output by default. Weather uses
+Position and size percentages are relative to the selected output's logical
+width and height, measured from its top left. The host applies minimum sizes
+to keep the widgets usable on small outputs. The preset uses the leftmost
+output by default. Weather uses
 `32.70087, 35.29719` from the Open-Meteo geocoding result for Nazareth,
 Israel (`IL`, GeoNames ID `294098`). The forecast follows the city's timezone
 and the widget can display the last successful forecast from its local cache.
@@ -30,10 +32,29 @@ just debug-session --laptop -- ./build/plainroot-plugins/plainroot-plugins
 ```
 
 Copy [the preset](config/desktop.json) to
-`${XDG_CONFIG_HOME:-$HOME/.config}/plainroot/plugins/desktop.json` to change
-placement or settings. `--config FILE` selects a different file and `--check`
+`${XDG_CONFIG_HOME:-$HOME/.config}/plainroot/plugins/desktop.json` to edit
+placement or settings manually. `--config FILE` selects a different file and `--check`
 validates it without connecting to Wayland or requesting a forecast. Restart
 the host after editing its configuration.
+
+## Edit widget placement
+
+With the widget host running in the same session:
+
+```sh
+plainroot-ctl widgets edit on
+plainroot-ctl widgets edit off
+plainroot-ctl widgets edit status
+```
+
+Use `just run-ctl widgets edit on` from the workspace. Drag inside a widget
+to move it or drag its lower-right handle to resize it. After clicking the
+editor, Tab and Shift+Tab select widgets, the arrow keys move them, and
+Shift+arrow resizes. Escape cancels an active drag or exits edit mode.
+
+Each completed edit saves automatically. The packaged preset creates a user
+configuration on the first edit. With `--config FILE`, the host updates that
+file. An edit converts that instance's legacy pixel bounds to percentages.
 
 ## Standalone sound visualizer
 

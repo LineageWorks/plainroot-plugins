@@ -70,3 +70,9 @@ msgstr "Nazareth, Israel"
 
 msgid "Cached forecast"
 msgstr "Gespeicherte Vorhersage"
+
+msgid "Desktop widget edit mode"
+msgstr "Bearbeitungsmodus für Desktop-Widgets"
+
+msgid "Widget placement could not be saved"
+msgstr "Die Widget-Position konnte nicht gespeichert werden"

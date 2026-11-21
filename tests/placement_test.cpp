@@ -1,0 +1,68 @@
+#include "../src/desktop/config.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <stdexcept>
+#include <string>
+
+using namespace plainroot::plugins::desktop;
+
+namespace {
+struct Temp {
+  std::filesystem::path path;
+  ~Temp() { std::error_code error; std::filesystem::remove_all(path, error); }
+};
+
+void require(bool condition, const char* message) {
+  if (!condition) throw std::runtime_error(message);
+}
+}
+
+int main(int argc, char** argv) {
+  if (argc != 2) return 1;
+  char name[] = "/tmp/plainroot-widget-placement.XXXXXX";
+  if (!mkdtemp(name)) return 1;
+  const Temp temporary{name};
+  try {
+    const auto preset = load_config(argv[1]);
+    const auto clock = find_widget(preset, "clock");
+    const auto laptop = resolve_bounds(clock, 1366, 768);
+    require(laptop == Bounds{24, 24, 204, 100}, "preset resolves to its reference placement");
+    auto phone = resolve_bounds(clock, 390, 844);
+    require(phone.width == minimum_bounds(clock).width, "small output respects the widget minimum");
+    auto moved = phone;
+    moved.x += 50;
+    const auto geometry = edited_percent(clock, phone, moved, 390, 844);
+    require(geometry.width == clock.bounds_percent->width, "moving preserves the requested percentage width");
+    require(geometry.height == clock.bounds_percent->height, "moving preserves the requested percentage height");
+
+    const auto legacy = temporary.path / "legacy.json";
+    std::ofstream(legacy) << R"({"version":1,"widgets":[{"id":"old-clock",
+      "plugin":"org.plainroot.clock","widget":"clock","output":"default",
+      "bounds":{"x":20,"y":10,"width":200,"height":100},"settings":{"time_format":"12h"}}]})";
+    const auto old = load_config(legacy).front();
+    require(!old.bounds_percent && resolve_bounds(old, 1000, 500) == Bounds{20, 10, 200, 100},
+            "existing pixel-based configurations load");
+    auto revision = read_layout(legacy);
+    const auto destination = temporary.path / "config/desktop.json";
+    save_bounds(legacy, destination, revision, old.id, to_percent({40, 30, 220, 110}, 1000, 500));
+    const auto migrated = load_config(destination).front();
+    require(!load_config(legacy).front().bounds_percent, "user overlay saves without editing the original preset");
+    require(migrated.time_format == "12h" && migrated.bounds_percent &&
+            resolve_bounds(migrated, 1000, 500) == Bounds{40, 30, 220, 110}, "save preserves settings and round-trips geometry");
+    require(resolve_bounds(migrated, 2000, 1000) == Bounds{80, 60, 440, 220}, "saved percentages scale to a different output");
+    std::ofstream(destination, std::ios::app) << '\n';
+    try {
+      save_bounds(destination, destination, revision, old.id, geometry);
+      throw std::logic_error("external edit was overwritten");
+    } catch (const std::runtime_error&) {
+      require(read_layout(destination) == revision + '\n', "save preserves an externally changed config");
+    }
+  } catch (const std::exception& error) {
+    std::fprintf(stderr, "%s\n", error.what());
+    return 1;
+  }
+  return 0;
+}

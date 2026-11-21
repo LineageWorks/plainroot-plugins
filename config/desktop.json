@@ -6,7 +6,7 @@
       "plugin": "org.plainroot.clock",
       "widget": "clock",
       "output": "default",
-      "bounds": { "x": 24, "y": 24, "width": 204, "height": 100 },
+      "bounds_percent": { "x": 1.76, "y": 3.125, "width": 14.93, "height": 13.02 },
       "settings": { "time_format": "24h" }
     },
     {
@@ -14,7 +14,7 @@
       "plugin": "org.plainroot.weather",
       "widget": "forecast",
       "output": "default",
-      "bounds": { "x": 24, "y": 140, "width": 296, "height": 280 },
+      "bounds_percent": { "x": 1.76, "y": 18.23, "width": 21.67, "height": 36.46 },
       "settings": {
         "location": "Nazareth, Israel",
         "latitude": 32.70087,
@@ -26,7 +26,7 @@
       "plugin": "org.plainroot.sound-visualizer",
       "widget": "bars",
       "output": "default",
-      "bounds": { "x": 24, "y": 444, "width": 342, "height": 104 },
+      "bounds_percent": { "x": 1.76, "y": 57.81, "width": 25.04, "height": 13.54 },
       "settings": { "bar_count": 24 }
     }
   ]

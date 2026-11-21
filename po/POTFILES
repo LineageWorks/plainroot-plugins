@@ -1,4 +1,5 @@
 src/desktop/main.cpp
+src/desktop/editor.cpp
 src/desktop/weather.cpp
 src/desktop/widget.cpp
 po/lua-messages.cpp

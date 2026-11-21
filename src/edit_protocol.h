@@ -1,0 +1,10 @@
+#ifndef PLAINROOT_PLUGINS_EDIT_PROTOCOL_H
+#define PLAINROOT_PLUGINS_EDIT_PROTOCOL_H
+
+#define PLAINROOT_PLUGINS_BUS_NAME "org.plainroot.Plugins"
+#define PLAINROOT_PLUGINS_BUS_PATH "/org/plainroot/Plugins"
+#define PLAINROOT_PLUGINS_BUS_INTERFACE "org.plainroot.Plugins1"
+#define PLAINROOT_PLUGINS_SET_EDIT_MODE "SetEditMode"
+#define PLAINROOT_PLUGINS_GET_EDIT_MODE "GetEditMode"
+
+#endif

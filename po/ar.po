@@ -70,3 +70,9 @@ msgstr "الناصرة، إسرائيل"
 
 msgid "Cached forecast"
 msgstr "توقعات محفوظة"
+
+msgid "Desktop widget edit mode"
+msgstr "وضع تحرير أدوات سطح المكتب"
+
+msgid "Widget placement could not be saved"
+msgstr "تعذّر حفظ موضع الأداة"

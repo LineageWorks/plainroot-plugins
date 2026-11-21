@@ -16,6 +16,7 @@ cc = meson.get_compiler('cpp')
 dl_dep = cc.find_library('dl', required: false)
 
 wayland_dep = dependency('wayland-client', version: '>= 1.22')
+wayland_adapter_dep = dependency('plainroot-wayland')
 vulkan_dep = dependency('vulkan', version: '>= 1.2')
 audio_dep = dependency('plainroot-audio', version: '>= 0.1.0')
 render_dep = dependency('plainroot-render', version: '>= 0.1.0')
@@ -28,13 +29,26 @@ core_dep = dependency('plainroot-core', version: '>= 0.3.0')
 ui_dep = dependency('plainroot-ui', version: '>= 0.28.0')
 config_dep = dependency('plainroot-config', version: '>= 0.2.0')
 i18n_dep = dependency('plainroot-i18n', version: '>= 0.1.0')
-toolkit_dep = dependency('plainroot-toolkit')
+toolkit_dep = dependency('plainroot-toolkit', version: '>= 0.22.2')
 toolkit_lua_dep = dependency('plainroot-toolkit-lua')
 net_dep = dependency('plainroot-net')
 lua_dep = dependency('lua', version: ['>= 5.4', '< 5.5'])
 json_dep = dependency('jansson')
 sqlite_dep = dependency('sqlite3')
 threads_dep = dependency('threads')
+systemd_dep = dependency('libsystemd')
+
+plugins_client = library(
+  'plainroot-plugins-client', 'src/edit_client.c',
+  include_directories: include_directories('include'),
+  dependencies: systemd_dep,
+  gnu_symbol_visibility: 'hidden',
+  version: meson.project_version(), soversion: '0',
+  install: true,
+)
+install_headers('include/plainroot/plugins/client.h', subdir: 'plainroot/plugins')
+pkg = import('pkgconfig')
+pkg.generate(plugins_client, description: 'Plainroot desktop widget host client')
 
 plugin_data_dir = get_option('datadir') / 'plainroot-plugins'
 desktop_support = static_library(
@@ -54,13 +68,20 @@ desktop_dep = declare_dependency(
 
 desktop_host = executable(
   'plainroot-plugins',
-  ['src/desktop/main.cpp', 'src/desktop/widget.cpp', 'src/desktop/weather.cpp'],
+  ['src/desktop/main.cpp', 'src/desktop/widget.cpp', 'src/desktop/weather.cpp',
+   'src/desktop/editor.cpp', 'src/desktop/edit_session.cpp'],
   dependencies: [desktop_dep, i18n_dep, toolkit_dep, toolkit_lua_dep, net_dep,
-                 canvas_lua_dep, ui_dep, glib_dep, sqlite_dep, threads_dep],
+                 canvas_lua_dep, ui_dep, glib_dep, sqlite_dep, threads_dep,
+                 render_dep, wayland_adapter_dep, systemd_dep],
   install: true,
 )
 test('preconfigured desktop widgets', desktop_host,
      args: ['--config', files('config/desktop.json'), '--check'])
+
+placement_tests = executable('plainroot-widget-placement-tests', 'tests/placement_test.cpp',
+                             dependencies: desktop_dep)
+test('Desktop widget placement and legacy migration', placement_tests,
+     args: files('config/desktop.json'))
 
 install_subdir('packages', install_dir: plugin_data_dir)
 install_data('config/desktop.json', install_dir: plugin_data_dir)

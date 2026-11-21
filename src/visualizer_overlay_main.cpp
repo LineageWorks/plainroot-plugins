@@ -248,13 +248,12 @@ class OverlayRuntime final {
       const int scale = std::max(info.scale, 1);
       const int logical_width = std::max(1, (rotated ? info.height : info.width) / scale);
       const int logical_height = std::max(1, (rotated ? info.width : info.height) / scale);
-      const int width = std::min(logical_width, preset->width);
-      const int height = std::min(logical_height, preset->height);
+      const auto bounds = desktop::resolve_bounds(*preset, logical_width, logical_height);
       plugin_settings_["view"] = preset->widget_script.string();
-      plugin_settings_["width"] = std::to_string(width);
-      plugin_settings_["height"] = std::to_string(height);
-      plugin_settings_["x"] = std::to_string(std::min(preset->x, logical_width - width));
-      plugin_settings_["y"] = std::to_string(std::min(preset->y, logical_height - height));
+      plugin_settings_["width"] = std::to_string(bounds.width);
+      plugin_settings_["height"] = std::to_string(bounds.height);
+      plugin_settings_["x"] = std::to_string(bounds.x);
+      plugin_settings_["y"] = std::to_string(bounds.y);
     }
 
     plainroot_plugin_canvas_theme_v1 theme{};

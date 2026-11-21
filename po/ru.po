@@ -70,3 +70,9 @@ msgstr "Назарет, Израиль"
 
 msgid "Cached forecast"
 msgstr "Сохранённый прогноз"
+
+msgid "Desktop widget edit mode"
+msgstr "Режим редактирования виджетов рабочего стола"
+
+msgid "Widget placement could not be saved"
+msgstr "Не удалось сохранить размещение виджета"

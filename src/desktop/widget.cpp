@@ -80,7 +80,9 @@ struct Resources {
   }
 };
 
-void build_view(const Widget& widget, Resources& resources) {
+}
+
+plainroot_ui_context* create_widget_ui_context() {
   const auto* lang = plainroot_i18n_language_tag_v1();
   plainroot_toolkit_font_resolver_options_v1 resolver{};
   resolver.struct_size = sizeof(resolver);
@@ -106,9 +108,14 @@ void build_view(const Widget& widget, Resources& resources) {
   base.language = lang;
   base.text_direction = plainroot_i18n_get_layout_direction_for_tag_v1(lang) ==
       PLAINROOT_I18N_LAYOUT_DIRECTION_RTL ? PLAINROOT_UI_TEXT_RTL : PLAINROOT_UI_TEXT_LTR;
-  resources.context = plainroot_toolkit_ui_context_create_with_fonts_v1(fonts.get(), &options);
-  if (!resources.context) throw std::runtime_error("unable to create widget UI");
+  auto* context = plainroot_toolkit_ui_context_create_with_fonts_v1(fonts.get(), &options);
+  if (!context) throw std::runtime_error("unable to create widget UI");
+  return context;
+}
 
+namespace {
+void build_view(const Widget& widget, Resources& resources) {
+  resources.context = create_widget_ui_context();
   auto* panel = plainroot_ui_box_create_v1(resources.context, PLAINROOT_UI_AXIS_VERTICAL, 0.0F, 1.0F);
   if (!panel || plainroot_ui_context_set_root_v1(resources.context, panel) != PLAINROOT_UI_RESULT_OK)
     throw std::runtime_error("unable to attach widget root");
@@ -121,6 +128,8 @@ void build_view(const Widget& widget, Resources& resources) {
                                          &view_options, &resources.view, error.data(), error.size()) !=
       PLAINROOT_TOOLKIT_LUA_RESULT_OK)
     throw std::runtime_error(error.data());
+}
+
 }
 
 plainroot_toolkit_output_v1 output_for(plainroot_toolkit_application* app,
@@ -139,10 +148,10 @@ plainroot_toolkit_output_v1 output_for(plainroot_toolkit_application* app,
          std::tie(chosen.x, chosen.y, chosen.output_id)))
       chosen = output;
   }
-  if (chosen.struct_size == 0) throw std::runtime_error("widget output is unavailable: " + widget.output);
   return chosen;
 }
 
+namespace {
 void apply(plainroot_toolkit_lua_view* view, const Bindings& bindings) {
   Error error{};
   for (const auto& [key, value] : bindings) {
@@ -220,13 +229,16 @@ void check_widget(const Widget& widget) {
   if (widget.kind == Kind::visualizer) return;
   Resources resources;
   build_view(widget, resources);
-  const plainroot_ui_rect_v1 bounds{sizeof(plainroot_ui_rect_v1), 0, 0,
-                                  static_cast<float>(widget.width),
-                                  static_cast<float>(widget.height)};
+  const auto configured = resolve_bounds(widget, 1366, 768);
+  const auto minimum = minimum_bounds(widget);
   const auto check_layout = [&](const Bindings& bindings) {
     apply(resources.view, bindings);
-    if (plainroot_ui_context_layout_v1(resources.context, &bounds) != PLAINROOT_UI_RESULT_OK)
-      throw std::runtime_error("widget content does not fit its configured bounds: " + widget.id);
+    for (const auto geometry : {configured, minimum}) {
+      const plainroot_ui_rect_v1 bounds{sizeof(plainroot_ui_rect_v1), 0, 0,
+                                      static_cast<float>(geometry.width), static_cast<float>(geometry.height)};
+      if (plainroot_ui_context_layout_v1(resources.context, &bounds) != PLAINROOT_UI_RESULT_OK)
+        throw std::runtime_error("widget content does not fit its configured bounds: " + widget.id);
+    }
   };
   check_layout(initial_state(widget));
   if (widget.kind == Kind::weather) {
@@ -257,6 +269,8 @@ int run_widget(const Widget& widget) {
   if (!resources.app) throw std::runtime_error(error.data());
 
   const auto output = output_for(resources.app, widget);
+  if (!output.struct_size) throw std::runtime_error("widget output is unavailable: " + widget.output);
+  const auto bounds = resolve_bounds(widget, output.width_logical, output.height_logical);
   const std::string surface = "org.plainroot.Plugins." + widget.id;
   plainroot_toolkit_layer_window_options_v1 options{};
   options.struct_size = sizeof(options);
@@ -264,10 +278,11 @@ int run_widget(const Widget& widget) {
   options.namespace_name = surface.c_str();
   options.layer = PLAINROOT_TOOLKIT_LAYER_BOTTOM;
   options.anchors = PLAINROOT_TOOLKIT_LAYER_ANCHOR_TOP | PLAINROOT_TOOLKIT_LAYER_ANCHOR_LEFT;
-  options.width = std::min<uint32_t>(widget.width, output.width_logical);
-  options.height = std::min<uint32_t>(widget.height, output.height_logical);
-  options.margins[0] = std::min<int>(widget.y, output.height_logical - options.height);
-  options.margins[3] = std::min<int>(widget.x, output.width_logical - options.width);
+  options.exclusive_zone = -1;
+  options.width = bounds.width;
+  options.height = bounds.height;
+  options.margins[0] = bounds.y;
+  options.margins[3] = bounds.x;
   options.ui_context = resources.context;
   options.clear_color[0] = 0.09F;
   options.clear_color[1] = 0.09F;

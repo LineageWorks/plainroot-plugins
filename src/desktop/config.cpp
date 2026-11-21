@@ -2,6 +2,7 @@
 
 #include <plainroot/config/config.hpp>
 #include <plainroot/core/filesystem.hpp>
+#include <plainroot/core/filesystem_atomic_writer.hpp>
 #include <jansson.h>
 
 #include <algorithm>
@@ -69,6 +70,20 @@ double coordinate(json_t* node, const char* key, double limit) {
   return number;
 }
 
+double percent(json_t* node, const char* key, double minimum) {
+  const double value = coordinate(node, key, 100.0);
+  if (value < minimum) throw std::runtime_error(std::string("invalid bounds percentage: ") + key);
+  return value;
+}
+
+using Json = std::unique_ptr<json_t, decltype(&json_decref)>;
+Json parse_layout(std::string_view content) {
+  json_error_t error{};
+  Json root(json_loadb(content.data(), content.size(), JSON_REJECT_DUPLICATES, &error), json_decref);
+  if (!root) throw std::runtime_error(error.text);
+  return root;
+}
+
 fs::path resource(const fs::path& package, std::string_view filename, std::string_view suffix) {
   const fs::path relative(filename);
   if (relative.has_parent_path() || !filename.ends_with(suffix) ||
@@ -102,29 +117,31 @@ fs::path package_root() {
   return distributed_data() / "packages";
 }
 
-fs::path default_config() {
+fs::path user_config() {
   fs::path home;
   if (const auto* xdg = std::getenv("XDG_CONFIG_HOME"); xdg && fs::path(xdg).is_absolute())
     home = xdg;
   else if (const auto* user = std::getenv("HOME"); user && fs::path(user).is_absolute())
     home = fs::path(user) / ".config";
-  if (!home.empty()) {
-    const auto config = home / "plainroot/plugins/desktop.json";
-    if (fs::exists(config)) return config;
-  }
+  return home.empty() ? home : home / "plainroot/plugins/desktop.json";
+}
+
+fs::path default_config() {
+  if (const auto config = user_config(); !config.empty() && fs::exists(config)) return config;
   const auto data = distributed_data();
   const auto installed = data / "desktop.json";
   return fs::exists(installed) ? installed : data / "config/desktop.json";
 }
 
-std::vector<Widget> load_config(const fs::path& path) {
+std::string read_layout(const fs::path& path) {
   plainroot::core::filesystem::Buffer buffer;
   if (plainroot::core::filesystem::read_utf8(path.string(), buffer, {65536}) != PLAINROOT_CORE_FS_OK)
     throw std::runtime_error("unable to read desktop config: " + path.string());
-  json_error_t error{};
-  std::unique_ptr<json_t, decltype(&json_decref)> root(
-      json_loadb(buffer.text().data(), buffer.text().size(), JSON_REJECT_DUPLICATES, &error), json_decref);
-  if (!root) throw std::runtime_error(error.text);
+  return std::string(buffer.text());
+}
+
+std::vector<Widget> load_config(const fs::path& path) {
+  const auto root = parse_layout(read_layout(path));
   integer(root.get(), "version", 1, 1);
   const auto* entries = json_object_get(root.get(), "widgets");
   if (!json_is_array(entries) || json_array_size(entries) == 0 || json_array_size(entries) > 16)
@@ -147,11 +164,18 @@ std::vector<Widget> load_config(const fs::path& path) {
         !ids.insert(widget.id).second)
       throw std::runtime_error("invalid or duplicate widget ID: " + widget.id);
     widget.output = field(entry, "output");
-    auto* bounds = json_object_get(entry, "bounds");
-    widget.x = integer(bounds, "x", 0, 16384);
-    widget.y = integer(bounds, "y", 0, 16384);
-    widget.width = integer(bounds, "width", 32, 16384);
-    widget.height = integer(bounds, "height", 32, 16384);
+    if (auto* bounds = json_object_get(entry, "bounds_percent")) {
+      widget.bounds_percent = BoundsPercent{percent(bounds, "x", 0.0), percent(bounds, "y", 0.0),
+                                           percent(bounds, "width", 0.001), percent(bounds, "height", 0.001)};
+      const auto& geometry = *widget.bounds_percent;
+      if (json_object_get(entry, "bounds") || geometry.x + geometry.width > 100.000001 ||
+          geometry.y + geometry.height > 100.000001)
+        throw std::runtime_error("widget bounds extend outside the output: " + widget.id);
+    } else {
+      auto* legacy = json_object_get(entry, "bounds");
+      widget.legacy_bounds = {integer(legacy, "x", 0, 16384), integer(legacy, "y", 0, 16384),
+                              integer(legacy, "width", 32, 16384), integer(legacy, "height", 32, 16384)};
+    }
     auto* settings = json_object_get(entry, "settings");
     switch (widget.kind) {
       case Kind::clock:
@@ -180,5 +204,82 @@ const Widget& find_widget(const std::vector<Widget>& widgets, const std::string&
   const auto it = std::find_if(widgets.begin(), widgets.end(), [&](const auto& w) { return w.id == id; });
   if (it == widgets.end()) throw std::runtime_error("unknown widget instance: " + id);
   return *it;
+}
+
+Bounds minimum_bounds(const Widget& widget) {
+  switch (widget.kind) {
+    case Kind::clock: return {0, 0, 160, 96};
+    case Kind::weather: return {0, 0, 272, 248};
+    case Kind::visualizer: return {0, 0, std::min(widget.bar_count * 5, 342), 32};
+  }
+  return {0, 0, 32, 32};
+}
+
+Bounds resolve_bounds(const Widget& widget, int width, int height) {
+  auto result = widget.legacy_bounds;
+  if (widget.bounds_percent) {
+    const auto& b = *widget.bounds_percent;
+    auto pixels = [](double value, int size) { return static_cast<int>(std::lround(value * size / 100.0)); };
+    result = {pixels(b.x, width), pixels(b.y, height), pixels(b.width, width), pixels(b.height, height)};
+  }
+  const auto minimum = minimum_bounds(widget);
+  result.width = std::clamp(result.width, std::min(minimum.width, width), width);
+  result.height = std::clamp(result.height, std::min(minimum.height, height), height);
+  result.x = std::clamp(result.x, 0, width - result.width);
+  result.y = std::clamp(result.y, 0, height - result.height);
+  return result;
+}
+
+BoundsPercent to_percent(Bounds bounds, int width, int height) {
+  return {100.0 * bounds.x / width, 100.0 * bounds.y / height,
+          100.0 * bounds.width / width, 100.0 * bounds.height / height};
+}
+
+BoundsPercent edited_percent(const Widget& widget, Bounds before, Bounds after, int width, int height) {
+  const auto measured = to_percent(after, width, height);
+  if (!widget.bounds_percent) return measured;
+  const auto& saved = *widget.bounds_percent;
+  auto result = measured;
+  const auto preserve_axis = [](double& position, double& size, double old_position, double old_size,
+                                bool same_position, bool same_size) {
+    if (same_size && position + old_size <= 100.0) size = old_size;
+    if (same_position && old_position + size <= 100.0) position = old_position;
+  };
+  preserve_axis(result.x, result.width, saved.x, saved.width, before.x == after.x, before.width == after.width);
+  preserve_axis(result.y, result.height, saved.y, saved.height, before.y == after.y, before.height == after.height);
+  return result;
+}
+
+void save_bounds(const fs::path& source, const fs::path& destination, std::string& revision,
+                 const std::string& id, BoundsPercent bounds) {
+  const bool creating = source != destination;
+  if (read_layout(source) != revision || (creating && fs::exists(destination)))
+    throw std::runtime_error("desktop configuration changed outside edit mode");
+  const auto root = parse_layout(revision);
+  auto* entries = json_object_get(root.get(), "widgets");
+  size_t index;
+  json_t* entry = nullptr;
+  json_array_foreach(entries, index, entry) {
+    if (field(entry, "id") == id) break;
+  }
+  if (!entry || index == json_array_size(entries)) throw std::runtime_error("unknown widget instance: " + id);
+  if (json_object_set_new(entry, "bounds_percent", json_pack("{s:f,s:f,s:f,s:f}",
+      "x", bounds.x, "y", bounds.y, "width", bounds.width, "height", bounds.height)) != 0)
+    throw std::runtime_error("unable to update widget bounds");
+  json_object_del(entry, "bounds");
+  const std::unique_ptr<char, decltype(&std::free)> data(json_dumps(root.get(), JSON_INDENT(2)), std::free);
+  if (!data) throw std::runtime_error("unable to encode desktop configuration");
+  std::string updated = data.get();
+  updated += '\n';
+  namespace filesystem = plainroot::core::filesystem;
+  filesystem::AtomicWriter writer;
+  filesystem::WriteOptions write_options;
+  write_options.file_mode = 0600;
+  write_options.flags = PLAINROOT_CORE_FS_WRITE_CREATE_PARENTS | PLAINROOT_CORE_FS_WRITE_PRESERVE_PERMISSIONS;
+  if (creating) write_options.flags |= PLAINROOT_CORE_FS_WRITE_NO_REPLACE;
+  if (writer.open(destination.string(), write_options) != PLAINROOT_CORE_FS_OK ||
+      writer.write(updated) != PLAINROOT_CORE_FS_OK || writer.commit() != PLAINROOT_CORE_FS_OK)
+    throw std::runtime_error("unable to save desktop configuration: " + destination.string());
+  revision = std::move(updated);
 }
 }

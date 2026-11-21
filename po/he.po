@@ -70,3 +70,9 @@ msgstr "נצרת, ישראל"
 
 msgid "Cached forecast"
 msgstr "תחזית שמורה"
+
+msgid "Desktop widget edit mode"
+msgstr "מצב עריכה של הווידג׳טים בשולחן העבודה"
+
+msgid "Widget placement could not be saved"
+msgstr "לא ניתן לשמור את מיקום הווידג׳ט"
