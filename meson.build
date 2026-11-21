@@ -26,6 +26,45 @@ canvas_lua_dep = dependency('plainroot-canvas-lua', version: '>= 0.2.0')
 glib_dep = dependency('glib-2.0')
 core_dep = dependency('plainroot-core', version: '>= 0.3.0')
 ui_dep = dependency('plainroot-ui', version: '>= 0.28.0')
+config_dep = dependency('plainroot-config', version: '>= 0.2.0')
+i18n_dep = dependency('plainroot-i18n', version: '>= 0.1.0')
+toolkit_dep = dependency('plainroot-toolkit')
+toolkit_lua_dep = dependency('plainroot-toolkit-lua')
+net_dep = dependency('plainroot-net')
+lua_dep = dependency('lua', version: ['>= 5.4', '< 5.5'])
+json_dep = dependency('jansson')
+sqlite_dep = dependency('sqlite3')
+threads_dep = dependency('threads')
+
+plugin_data_dir = get_option('datadir') / 'plainroot-plugins'
+desktop_support = static_library(
+  'plainroot-plugin-desktop-support',
+  ['src/desktop/config.cpp', 'src/desktop/service.cpp'],
+  cpp_args: [
+    '-DPLAINROOT_PLUGIN_INSTALL_DIR="' + (get_option('prefix') / plugin_data_dir) + '"',
+    '-DPLAINROOT_PLUGIN_DATA_DIR="' + plugin_data_dir + '"',
+    '-DPLAINROOT_PLUGIN_SOURCE_DIR="' + meson.current_source_dir() + '"',
+  ],
+  dependencies: [config_dep, core_dep, json_dep, lua_dep],
+)
+desktop_dep = declare_dependency(
+  link_with: desktop_support,
+  dependencies: [config_dep, core_dep, json_dep, lua_dep],
+)
+
+desktop_host = executable(
+  'plainroot-plugins',
+  ['src/desktop/main.cpp', 'src/desktop/widget.cpp', 'src/desktop/weather.cpp'],
+  dependencies: [desktop_dep, i18n_dep, toolkit_dep, toolkit_lua_dep, net_dep,
+                 canvas_lua_dep, ui_dep, glib_dep, sqlite_dep, threads_dep],
+  install: true,
+)
+test('preconfigured desktop widgets', desktop_host,
+     args: ['--config', files('config/desktop.json'), '--check'])
+
+install_subdir('packages', install_dir: plugin_data_dir)
+install_data('config/desktop.json', install_dir: plugin_data_dir)
+subdir('po')
 
 wayland_scanner = find_program('wayland-scanner')
 wayland_protocols_dep = dependency('wayland-protocols', version: '>= 1.31')
@@ -99,7 +138,7 @@ visualizer_overlay = executable(
   c_args: visualizer_view_args,
   dependencies: [wayland_dep, vulkan_dep, audio_dep, render_dep,
                  gfx_vulkan_dep, settings_client_dep, audio_visualizer_dep,
-                 canvas_lua_dep, core_dep, ui_dep, glib_dep, dl_dep],
+                 canvas_lua_dep, core_dep, ui_dep, glib_dep, dl_dep, desktop_dep],
   install: true,
 )
 

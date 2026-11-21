@@ -1,0 +1,72 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plainroot-plugins 0.1.0\n"
+"Language: he\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Clock"
+msgstr "שעון"
+
+msgid "Weather data by Open-Meteo"
+msgstr "נתוני מזג אוויר מ־Open-Meteo"
+
+msgid "Usage: plainroot-plugins [--config FILE] [--check]"
+msgstr "שימוש: plainroot-plugins [--config קובץ] [--check]"
+
+msgid "Unable to start widget"
+msgstr "לא ניתן להפעיל את הווידג׳ט"
+
+msgid "Unable to open the weather source"
+msgstr "לא ניתן לפתוח את מקור נתוני מזג האוויר"
+
+msgid "AM"
+msgstr "לפנה״צ"
+
+msgid "PM"
+msgstr "אחה״צ"
+
+msgid "Loading forecast…"
+msgstr "התחזית נטענת…"
+
+msgid "Clear"
+msgstr "בהיר"
+
+msgid "Cloudy"
+msgstr "מעונן"
+
+msgid "Fog"
+msgstr "ערפל"
+
+msgid "Rain"
+msgstr "גשם"
+
+msgid "Snow"
+msgstr "שלג"
+
+msgid "Thunderstorms"
+msgstr "סופות רעמים"
+
+msgid "Unknown conditions"
+msgstr "תנאי מזג האוויר אינם ידועים"
+
+#, c-format
+msgid " · %.0f%% rain"
+msgstr " · %.0f%% גשם"
+
+#, c-format
+msgid "Today %.0f° to %.0f°"
+msgstr "היום %.0f° עד %.0f°"
+
+#, c-format
+msgid "Tomorrow %.0f° to %.0f°"
+msgstr "מחר %.0f° עד %.0f°"
+
+msgid "Weather unavailable"
+msgstr "נתוני מזג האוויר אינם זמינים"
+
+msgid "Nazareth, Israel"
+msgstr "נצרת, ישראל"
+
+msgid "Cached forecast"
+msgstr "תחזית שמורה"

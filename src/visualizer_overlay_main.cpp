@@ -1,5 +1,7 @@
 #include "audio/pipewire_capture.hpp"
 #include "audio/visualizer_process_lock.hpp"
+#include "desktop/config.hpp"
+#include "desktop/service.hpp"
 #include "graphics/vulkan_renderer.hpp"
 #include "plugins/canvas_theme.hpp"
 #include "plugins/plugin_loader.hpp"
@@ -26,14 +28,18 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <optional>
 #include <poll.h>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 
 extern "C" const plainroot_plugin_descriptor_v1* plainroot_plugin_query_v1();
 
 namespace {
+
+namespace desktop = plainroot::plugins::desktop;
 
 volatile std::sig_atomic_t stop_requested = 0;
 
@@ -198,29 +204,57 @@ class OverlayRuntime final {
 
   bool initialize(plainroot_settings_client* settings_client,
                   const VisualizerPreferences& preferences,
+                  const desktop::Widget* preset,
                   std::string* error) {
     if (!outputs_.initialize(error)) return false;
     target_output_ = preferences.output_name.empty()
                          ? preferences.default_output
                          : preferences.output_name;
+    if (preset != nullptr && preset->output == "default") {
+      const plainroot::wayland::OutputInfo* first = nullptr;
+      for (const auto& [id, output] : outputs_.outputs()) {
+        (void)id;
+        if (output.ready && (!first ||
+            std::tie(output.x, output.y, output.global_name) <
+                std::tie(first->x, first->y, first->global_name)))
+          first = &output;
+      }
+      target_output_ = first ? first->name : "";
+    }
     if (target_output_.empty()) {
       waiting_for_output_ = true;
       output_revision_ = outputs_.revision();
       return true;
     }
-    if (!make_plugin_settings(preferences, &plugin_settings_, &target_output_,
+    auto selected = preferences;
+    selected.output_name = target_output_;
+    if (!make_plugin_settings(selected, &plugin_settings_, &target_output_,
                               error)) {
       return false;
     }
-    const auto available = std::any_of(
+    const auto output = std::find_if(
         outputs_.outputs().begin(), outputs_.outputs().end(),
         [this](const auto& entry) {
           return entry.second.name == target_output_ && entry.second.ready;
         });
-    if (!available) {
+    if (output == outputs_.outputs().end()) {
       waiting_for_output_ = true;
       output_revision_ = outputs_.revision();
       return true;
+    }
+    if (preset != nullptr) {
+      const auto& info = output->second;
+      const bool rotated = (info.transform & 1) != 0;
+      const int scale = std::max(info.scale, 1);
+      const int logical_width = std::max(1, (rotated ? info.height : info.width) / scale);
+      const int logical_height = std::max(1, (rotated ? info.width : info.height) / scale);
+      const int width = std::min(logical_width, preset->width);
+      const int height = std::min(logical_height, preset->height);
+      plugin_settings_["view"] = preset->widget_script.string();
+      plugin_settings_["width"] = std::to_string(width);
+      plugin_settings_["height"] = std::to_string(height);
+      plugin_settings_["x"] = std::to_string(std::min(preset->x, logical_width - width));
+      plugin_settings_["y"] = std::to_string(std::min(preset->y, logical_height - height));
     }
 
     plainroot_plugin_canvas_theme_v1 theme{};
@@ -237,9 +271,14 @@ class OverlayRuntime final {
     capture_ = std::make_unique<plainroot::audio::PipeWireCapture>();
     if (!capture_->configure_source(preferences.state.source_kind,
                                     preferences.source_node_name.c_str(), error) ||
-        !capture_->configure_spectrum(2048, 1, 0.35, 50, 10000, error) ||
-        !capture_->start(error))
+        !capture_->configure_spectrum(2048, 1, 0.35, 50, 10000, error))
       return false;
+    capture_started_ = capture_->start(error);
+    if (!capture_started_) {
+      if (preset == nullptr) return false;
+      if (error != nullptr) error->clear();
+      next_capture_retry_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    }
 
     renderer_ = std::make_unique<plainroot::graphics::VulkanRenderer>(
         surfaces_);
@@ -282,6 +321,11 @@ class OverlayRuntime final {
   }
 
   bool render_frame(std::string* error) {
+    if (capture_ && !capture_started_ && std::chrono::steady_clock::now() >= next_capture_retry_) {
+      std::string ignored;
+      capture_started_ = capture_->start(&ignored);
+      next_capture_retry_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    }
     if (renderer_ == nullptr || plugin_runtime_ == nullptr || capture_ == nullptr ||
         !surfaces_.ready_for_plugin_frame())
       return true;
@@ -347,6 +391,8 @@ class OverlayRuntime final {
   std::unique_ptr<plainroot::audio::PipeWireCapture> capture_;
   std::unique_ptr<plainroot::graphics::VulkanRenderer> renderer_;
   std::uint64_t output_revision_ = 0;
+  std::chrono::steady_clock::time_point next_capture_retry_{};
+  bool capture_started_ = false;
   bool waiting_for_output_ = false;
   bool debug_ = false;
 };
@@ -355,9 +401,14 @@ class OverlayRuntime final {
 
 int main(int argc, char** argv) {
   bool debug = false;
+  std::string config_path, widget_id;
   for (int index = 1; index < argc; ++index) {
     if (std::strcmp(argv[index], "--debug") == 0) {
       debug = true;
+    } else if (std::strcmp(argv[index], "--config") == 0 && index + 1 < argc) {
+      config_path = argv[++index];
+    } else if (std::strcmp(argv[index], "--worker") == 0 && index + 1 < argc) {
+      widget_id = argv[++index];
     } else if (std::strcmp(argv[index], "--help") == 0) {
       std::puts("Usage: plainroot-audio-visualizer-overlay [--debug]");
       return 0;
@@ -367,6 +418,23 @@ int main(int argc, char** argv) {
                    argv[index]);
       return 2;
     }
+  }
+  std::optional<desktop::Widget> preset;
+  try {
+    if (!config_path.empty() || !widget_id.empty()) {
+      if (config_path.empty() || widget_id.empty()) {
+        std::fputs("plainroot-audio-visualizer-overlay: preset requires a config and widget ID\n", stderr);
+        return 2;
+      }
+      const auto widgets = desktop::load_config(config_path);
+      preset = desktop::find_widget(widgets, widget_id);
+      if (preset->kind != desktop::Kind::visualizer) return 2;
+      const auto state = desktop::evaluate_service(preset->service_script, {{"bar_count", preset->bar_count}});
+      if (state.at("bar_count") != std::to_string(preset->bar_count)) return 2;
+    }
+  } catch (const std::exception& error) {
+    std::fprintf(stderr, "plainroot-audio-visualizer-overlay: %s\n", error.what());
+    return 1;
   }
   struct sigaction action {};
   action.sa_handler = stop_handler;
@@ -384,19 +452,19 @@ int main(int argc, char** argv) {
       settings_client(
           plainroot_settings_client_create_v1(message.data(), message.size()),
           plainroot_settings_client_destroy);
-  if (settings_client == nullptr) {
+  if (settings_client == nullptr && !preset) {
     std::fprintf(stderr,
                  "plainroot-audio-visualizer-overlay: Settingsd is unavailable: %s\n",
                  message.data());
     return 1;
   }
   SettingsNotifications notifications;
-  if (plainroot_settings_client_subscribe_visualizer_state_changes_v1(
+  if (settings_client && (plainroot_settings_client_subscribe_visualizer_state_changes_v1(
           settings_client.get(), visualizer_state_changed, &notifications) !=
           PLAINROOT_SETTINGS_RESULT_OK ||
       plainroot_settings_client_subscribe_changes_v1(
           settings_client.get(), selection_changed, &notifications) !=
-          PLAINROOT_SETTINGS_RESULT_OK) {
+          PLAINROOT_SETTINGS_RESULT_OK) && !preset) {
     std::fprintf(stderr,
                  "plainroot-audio-visualizer-overlay: unable to subscribe to Settingsd changes\n");
     return 1;
@@ -422,7 +490,7 @@ int main(int argc, char** argv) {
 
   while (stop_requested == 0) {
     (void)g_main_context_iteration(nullptr, FALSE);
-    plainroot_settings_client_dispatch_v1(settings_client.get());
+    if (settings_client) plainroot_settings_client_dispatch_v1(settings_client.get());
     const auto now = std::chrono::steady_clock::now();
     if (notifications.visualizer_changed || notifications.selection_changed) {
       notifications.visualizer_changed = false;
@@ -433,10 +501,17 @@ int main(int argc, char** argv) {
     if (refresh_preferences && now >= next_settings_retry) {
       VisualizerPreferences updated;
       std::string error;
-      if (!read_preferences(settings_client.get(), &updated, &error)) {
+      if (!read_preferences(settings_client.get(), &updated, &error) && !preset) {
         report_wait("unable to refresh preferences: " + error);
         next_settings_retry = now + std::chrono::seconds(1);
       } else {
+        if (preset) {
+          updated.state.enabled = 1;
+          updated.state.bar_count = static_cast<uint32_t>(preset->bar_count);
+          updated.state.view = PLAINROOT_SETTINGS_VISUALIZER_VIEW_BARS;
+          if (updated.state.struct_size == 0) updated.state.gain = 1.0;
+          updated.output_name = preset->output;
+        }
         refresh_preferences = false;
         runtime.reset();
         preferences = std::move(updated);
@@ -475,7 +550,7 @@ int main(int argc, char** argv) {
         auto candidate = std::make_unique<OverlayRuntime>(visualizer_lock,
                                                           debug);
         std::string runtime_error;
-        if (!candidate->initialize(settings_client.get(), preferences,
+        if (!candidate->initialize(settings_client.get(), preferences, preset ? &*preset : nullptr,
                                    &runtime_error)) {
           report_wait("unable to start visualizer overlay: " + runtime_error);
           next_runtime_retry = now + std::chrono::seconds(2);

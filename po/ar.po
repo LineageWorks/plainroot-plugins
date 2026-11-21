@@ -1,0 +1,72 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plainroot-plugins 0.1.0\n"
+"Language: ar\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Clock"
+msgstr "الساعة"
+
+msgid "Weather data by Open-Meteo"
+msgstr "بيانات الطقس من Open-Meteo"
+
+msgid "Usage: plainroot-plugins [--config FILE] [--check]"
+msgstr "الاستخدام: plainroot-plugins [--config ملف] [--check]"
+
+msgid "Unable to start widget"
+msgstr "تعذّر تشغيل الأداة"
+
+msgid "Unable to open the weather source"
+msgstr "تعذّر فتح مصدر بيانات الطقس"
+
+msgid "AM"
+msgstr "ص"
+
+msgid "PM"
+msgstr "م"
+
+msgid "Loading forecast…"
+msgstr "جارٍ تحميل التوقعات…"
+
+msgid "Clear"
+msgstr "صافٍ"
+
+msgid "Cloudy"
+msgstr "غائم"
+
+msgid "Fog"
+msgstr "ضباب"
+
+msgid "Rain"
+msgstr "مطر"
+
+msgid "Snow"
+msgstr "ثلج"
+
+msgid "Thunderstorms"
+msgstr "عواصف رعدية"
+
+msgid "Unknown conditions"
+msgstr "حالة الطقس غير معروفة"
+
+#, c-format
+msgid " · %.0f%% rain"
+msgstr " · احتمال المطر %.0f%%"
+
+#, c-format
+msgid "Today %.0f° to %.0f°"
+msgstr "اليوم من %.0f° إلى %.0f°"
+
+#, c-format
+msgid "Tomorrow %.0f° to %.0f°"
+msgstr "غدًا من %.0f° إلى %.0f°"
+
+msgid "Weather unavailable"
+msgstr "بيانات الطقس غير متاحة"
+
+msgid "Nazareth, Israel"
+msgstr "الناصرة، إسرائيل"
+
+msgid "Cached forecast"
+msgstr "توقعات محفوظة"

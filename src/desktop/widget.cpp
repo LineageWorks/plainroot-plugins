@@ -1,0 +1,289 @@
+#include "widget.hpp"
+
+#include "localization.hpp"
+#include "service.hpp"
+#include "weather.hpp"
+
+#include <plainroot/settings/client.h>
+#include <plainroot/toolkit/toolkit.h>
+#include <plainroot/toolkit_lua/toolkit_lua.h>
+#include <plainroot/ui/widgets.h>
+#include <glib.h>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
+#include <string_view>
+#include <thread>
+#include <tuple>
+
+namespace plainroot::plugins::desktop {
+namespace {
+using namespace std::chrono_literals;
+using Error = std::array<char, 512>;
+
+const char* translate(void*, const char* text, uint32_t length, const char*,
+                      uint32_t, uint32_t* translated_length) noexcept {
+  try {
+    thread_local std::string source;
+    source.assign(text, length);
+    const auto* result = tr(source.c_str());
+    *translated_length = static_cast<uint32_t>(std::strlen(result));
+    return result;
+  } catch (...) {
+    return nullptr;
+  }
+}
+
+void action(void*, const char* id, uint32_t length) noexcept {
+  if (std::string_view(id, length) != "weather.attribution") return;
+  char opener[] = "xdg-open";
+  char url[] = "https://open-meteo.com/";
+  char* argv[]{opener, url, nullptr};
+  GError* error = nullptr;
+  if (!g_spawn_async(nullptr, argv, nullptr, G_SPAWN_SEARCH_PATH,
+                     nullptr, nullptr, nullptr, &error)) {
+    std::fprintf(stderr, "plainroot-plugins: %s: %s\n",
+                 tr("Unable to open the weather source"), error->message);
+    g_error_free(error);
+  }
+}
+
+Bindings clock_state(const Widget& widget) {
+  const auto now = std::time(nullptr);
+  std::tm local{};
+  if (!localtime_r(&now, &local)) throw std::runtime_error("local time is unavailable");
+  return evaluate_service(widget.service_script,
+      {{"hour", local.tm_hour}, {"minute", local.tm_min}, {"time_format", widget.time_format},
+       {"am", tr("AM")}, {"pm", tr("PM")}});
+}
+
+struct Resources {
+  plainroot_ui_context* context = nullptr;
+  plainroot_toolkit_lua_view* view = nullptr;
+  plainroot_toolkit_application* app = nullptr;
+  plainroot_toolkit_window* window = nullptr;
+
+  ~Resources() {
+    Error ignored{};
+    if (view) plainroot_toolkit_lua_view_destroy_v1(view, ignored.data(), ignored.size());
+    if (window) plainroot_toolkit_window_destroy(window);
+    if (app) plainroot_toolkit_application_destroy(app);
+    if (context) plainroot_ui_context_destroy(context);
+  }
+};
+
+void build_view(const Widget& widget, Resources& resources) {
+  const auto* lang = plainroot_i18n_language_tag_v1();
+  plainroot_toolkit_font_resolver_options_v1 resolver{};
+  resolver.struct_size = sizeof(resolver);
+  resolver.language = lang;
+  std::unique_ptr<plainroot_toolkit_font_set, decltype(&plainroot_toolkit_font_set_destroy)>
+      fonts(plainroot_toolkit_font_set_create_v1(&resolver), plainroot_toolkit_font_set_destroy);
+  if (!fonts) throw std::runtime_error("unable to resolve widget fonts");
+
+  plainroot_ui_theme_v3 theme{};
+  theme.struct_size = sizeof(theme);
+  if (plainroot_ui_theme_default_v3(PLAINROOT_UI_THEME_DARK, &theme) != PLAINROOT_UI_RESULT_OK)
+    throw std::runtime_error("unable to initialize widget theme");
+
+  plainroot_ui_context_options_v5 options{};
+  options.struct_size = sizeof(options);
+  options.base.struct_size = sizeof(options.base);
+  options.base.theme = &theme;
+  options.base.base.struct_size = sizeof(options.base.base);
+  options.base.base.theme = &theme.base;
+  options.base.base.base.struct_size = sizeof(options.base.base.base);
+  auto& base = options.base.base.base.base;
+  base.struct_size = sizeof(base);
+  base.language = lang;
+  base.text_direction = plainroot_i18n_get_layout_direction_for_tag_v1(lang) ==
+      PLAINROOT_I18N_LAYOUT_DIRECTION_RTL ? PLAINROOT_UI_TEXT_RTL : PLAINROOT_UI_TEXT_LTR;
+  resources.context = plainroot_toolkit_ui_context_create_with_fonts_v1(fonts.get(), &options);
+  if (!resources.context) throw std::runtime_error("unable to create widget UI");
+
+  auto* panel = plainroot_ui_box_create_v1(resources.context, PLAINROOT_UI_AXIS_VERTICAL, 0.0F, 1.0F);
+  if (!panel || plainroot_ui_context_set_root_v1(resources.context, panel) != PLAINROOT_UI_RESULT_OK)
+    throw std::runtime_error("unable to attach widget root");
+  plainroot_toolkit_lua_view_options_v1 view_options{};
+  view_options.struct_size = sizeof(view_options);
+  view_options.translate = translate;
+  if (widget.kind == Kind::weather) view_options.action = action;
+  Error error{};
+  if (plainroot_toolkit_lua_view_create_v1(resources.context, panel, widget.widget_script.c_str(),
+                                         &view_options, &resources.view, error.data(), error.size()) !=
+      PLAINROOT_TOOLKIT_LUA_RESULT_OK)
+    throw std::runtime_error(error.data());
+}
+
+plainroot_toolkit_output_v1 output_for(plainroot_toolkit_application* app,
+                                      const Widget& widget) {
+  plainroot_toolkit_output_v1 chosen{};
+  for (size_t i = 0; i < plainroot_toolkit_application_output_count_v1(app); ++i) {
+    plainroot_toolkit_output_v1 output{};
+    output.struct_size = sizeof(output);
+    if (plainroot_toolkit_application_get_output_v1(app, i, &output) != PLAINROOT_TOOLKIT_RESULT_OK ||
+        output.width_logical == 0 || output.height_logical == 0)
+      continue;
+    if (widget.output == output.name) return output;
+    if (widget.output == "default" &&
+        (chosen.struct_size == 0 ||
+         std::tie(output.x, output.y, output.output_id) <
+         std::tie(chosen.x, chosen.y, chosen.output_id)))
+      chosen = output;
+  }
+  if (chosen.struct_size == 0) throw std::runtime_error("widget output is unavailable: " + widget.output);
+  return chosen;
+}
+
+void apply(plainroot_toolkit_lua_view* view, const Bindings& bindings) {
+  Error error{};
+  for (const auto& [key, value] : bindings) {
+    if (plainroot_toolkit_lua_view_set_string_v1(view, key.data(), static_cast<uint32_t>(key.size()),
+        value.data(), static_cast<uint32_t>(value.size()), error.data(), error.size()) !=
+        PLAINROOT_TOOLKIT_LUA_RESULT_OK)
+      throw std::runtime_error(error.data());
+  }
+}
+
+struct PublishedState {
+  Resources* resources;
+  Bindings bindings;
+
+  static void display(void* data) noexcept {
+    auto& state = *static_cast<PublishedState*>(data);
+    try {
+      apply(state.resources->view, state.bindings);
+      if (state.resources->window)
+        plainroot_toolkit_window_request_redraw(state.resources->window);
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "plainroot-plugins: %s\n", e.what());
+      plainroot_toolkit_application_quit(state.resources->app);
+    }
+  }
+
+  static void destroy(void* data) { delete static_cast<PublishedState*>(data); }
+};
+
+void run_updates(Resources& resources, const Widget& widget, std::stop_token stop) {
+  Bindings previous;
+  const auto publish = [&resources, &previous](Bindings bindings) {
+    if (bindings == previous) return;
+    previous = bindings;
+    auto update = std::make_unique<PublishedState>(PublishedState{&resources, std::move(bindings)});
+    if (plainroot_toolkit_application_post_v1(resources.app, PublishedState::display,
+        update.get(), PublishedState::destroy) == PLAINROOT_TOOLKIT_RESULT_OK)
+      (void)update.release();
+  };
+  try {
+    if (widget.kind == Kind::weather) {
+      run_weather(widget, stop, publish);
+    } else {
+      std::mutex mutex;
+      std::condition_variable_any wait;
+      while (!stop.stop_requested()) {
+        publish(clock_state(widget));
+        std::unique_lock lock(mutex);
+        wait.wait_for(lock, stop, 1s, [] { return false; });
+      }
+    }
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "plainroot-plugins: %s: %s\n", widget.id.c_str(), e.what());
+  }
+}
+
+Bindings initial_state(const Widget& widget) {
+  if (widget.kind == Kind::clock) return clock_state(widget);
+  auto inputs = weather_input(widget, {}, false);
+  inputs["status"] = tr("Loading forecast…");
+  return evaluate_service(widget.service_script, inputs);
+}
+}
+
+void initialize_locale() {
+  plainroot_i18n_options_v1 options{};
+  options.struct_size = sizeof(options);
+  Error error{};
+  if (plainroot_i18n_initialize_v1(&options, error.data(), error.size()) != PLAINROOT_I18N_RESULT_OK ||
+      plainroot_i18n_bind_domain_v1(domain, nullptr, error.data(), error.size()) != PLAINROOT_I18N_RESULT_OK)
+    throw std::runtime_error(error.data());
+}
+
+void check_widget(const Widget& widget) {
+  if (widget.kind == Kind::visualizer) return;
+  Resources resources;
+  build_view(widget, resources);
+  const plainroot_ui_rect_v1 bounds{sizeof(plainroot_ui_rect_v1), 0, 0,
+                                  static_cast<float>(widget.width),
+                                  static_cast<float>(widget.height)};
+  const auto check_layout = [&](const Bindings& bindings) {
+    apply(resources.view, bindings);
+    if (plainroot_ui_context_layout_v1(resources.context, &bounds) != PLAINROOT_UI_RESULT_OK)
+      throw std::runtime_error("widget content does not fit its configured bounds: " + widget.id);
+  };
+  check_layout(initial_state(widget));
+  if (widget.kind == Kind::weather) {
+    constexpr std::string_view sample = R"({
+      "current": {"temperature_2m": 17, "weather_code": 95},
+      "daily": {
+        "temperature_2m_min": [11, 10],
+        "temperature_2m_max": [18, 21],
+        "precipitation_probability_max": [100, 90]
+      }
+    })";
+    const auto forecast = weather_input(widget, sample, true);
+    if (!forecast.contains("temperature")) throw std::runtime_error("unable to read sample forecast");
+    check_layout(evaluate_service(widget.service_script, forecast));
+  }
+}
+
+int run_widget(const Widget& widget) {
+  if (widget.kind == Kind::visualizer) throw std::runtime_error("visualizer requires its overlay worker");
+  Resources resources;
+  build_view(widget, resources);
+  apply(resources.view, initial_state(widget));
+
+  Error error{};
+  plainroot_toolkit_application_options_v1 application{};
+  application.struct_size = sizeof(application);
+  resources.app = plainroot_toolkit_application_create_v1(&application, error.data(), error.size());
+  if (!resources.app) throw std::runtime_error(error.data());
+
+  const auto output = output_for(resources.app, widget);
+  const std::string surface = "org.plainroot.Plugins." + widget.id;
+  plainroot_toolkit_layer_window_options_v1 options{};
+  options.struct_size = sizeof(options);
+  options.output_id = output.output_id;
+  options.namespace_name = surface.c_str();
+  options.layer = PLAINROOT_TOOLKIT_LAYER_BOTTOM;
+  options.anchors = PLAINROOT_TOOLKIT_LAYER_ANCHOR_TOP | PLAINROOT_TOOLKIT_LAYER_ANCHOR_LEFT;
+  options.width = std::min<uint32_t>(widget.width, output.width_logical);
+  options.height = std::min<uint32_t>(widget.height, output.height_logical);
+  options.margins[0] = std::min<int>(widget.y, output.height_logical - options.height);
+  options.margins[3] = std::min<int>(widget.x, output.width_logical - options.width);
+  options.ui_context = resources.context;
+  options.clear_color[0] = 0.09F;
+  options.clear_color[1] = 0.09F;
+  options.clear_color[2] = 0.11F;
+  options.clear_color[3] = 1.0F;
+  options.keyboard_interactivity = widget.kind == Kind::weather
+      ? PLAINROOT_TOOLKIT_LAYER_KEYBOARD_ON_DEMAND : PLAINROOT_TOOLKIT_LAYER_KEYBOARD_NONE;
+  if (plainroot_toolkit_window_create_layer_v1(resources.app, &options, nullptr, nullptr,
+       &resources.window, error.data(), error.size()) != PLAINROOT_TOOLKIT_RESULT_OK)
+    throw std::runtime_error(error.data());
+
+  std::jthread updates([&](std::stop_token stop) { run_updates(resources, widget, stop); });
+  const auto result = plainroot_toolkit_application_run_v1(resources.app, error.data(), error.size());
+  updates.request_stop();
+  updates.join();
+  if (result != PLAINROOT_TOOLKIT_RESULT_OK) throw std::runtime_error(error.data());
+  return 0;
+}
+}

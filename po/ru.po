@@ -1,0 +1,72 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plainroot-plugins 0.1.0\n"
+"Language: ru\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Clock"
+msgstr "Часы"
+
+msgid "Weather data by Open-Meteo"
+msgstr "Данные Open-Meteo"
+
+msgid "Usage: plainroot-plugins [--config FILE] [--check]"
+msgstr "Использование: plainroot-plugins [--config ФАЙЛ] [--check]"
+
+msgid "Unable to start widget"
+msgstr "Не удалось запустить виджет"
+
+msgid "Unable to open the weather source"
+msgstr "Не удалось открыть источник прогноза"
+
+msgid "AM"
+msgstr "ДП"
+
+msgid "PM"
+msgstr "ПП"
+
+msgid "Loading forecast…"
+msgstr "Загрузка прогноза…"
+
+msgid "Clear"
+msgstr "Ясно"
+
+msgid "Cloudy"
+msgstr "Облачно"
+
+msgid "Fog"
+msgstr "Туман"
+
+msgid "Rain"
+msgstr "Дождь"
+
+msgid "Snow"
+msgstr "Снег"
+
+msgid "Thunderstorms"
+msgstr "Грозы"
+
+msgid "Unknown conditions"
+msgstr "Неизвестные условия"
+
+#, c-format
+msgid " · %.0f%% rain"
+msgstr " · дождь %.0f%%"
+
+#, c-format
+msgid "Today %.0f° to %.0f°"
+msgstr "Сегодня от %.0f° до %.0f°"
+
+#, c-format
+msgid "Tomorrow %.0f° to %.0f°"
+msgstr "Завтра от %.0f° до %.0f°"
+
+msgid "Weather unavailable"
+msgstr "Прогноз недоступен"
+
+msgid "Nazareth, Israel"
+msgstr "Назарет, Израиль"
+
+msgid "Cached forecast"
+msgstr "Сохранённый прогноз"

@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "widgets": [
+    {
+      "id": "clock",
+      "plugin": "org.plainroot.clock",
+      "widget": "clock",
+      "output": "default",
+      "bounds": { "x": 24, "y": 24, "width": 204, "height": 100 },
+      "settings": { "time_format": "24h" }
+    },
+    {
+      "id": "weather",
+      "plugin": "org.plainroot.weather",
+      "widget": "forecast",
+      "output": "default",
+      "bounds": { "x": 24, "y": 140, "width": 296, "height": 280 },
+      "settings": {
+        "location": "Nazareth, Israel",
+        "latitude": 32.70087,
+        "longitude": 35.29719
+      }
+    },
+    {
+      "id": "visualizer",
+      "plugin": "org.plainroot.sound-visualizer",
+      "widget": "bars",
+      "output": "default",
+      "bounds": { "x": 24, "y": 444, "width": 342, "height": 104 },
+      "settings": { "bar_count": 24 }
+    }
+  ]
+}
