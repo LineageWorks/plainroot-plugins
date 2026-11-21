@@ -1,0 +1,14 @@
+[Unit]
+Description=PlainrootDE audio visualizer overlay
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=@BINDIR@/plainroot-audio-visualizer-overlay
+Restart=on-failure
+RestartSec=2s
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+
+[Install]
+WantedBy=graphical-session.target

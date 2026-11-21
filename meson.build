@@ -1,0 +1,146 @@
+project(
+  'plainroot-plugins',
+  ['c', 'cpp'],
+  version: '0.1.0',
+  license: 'GPL-3.0-or-later',
+  license_files: ['LICENSE'],
+  meson_version: '>= 1.3.0',
+  default_options: [
+    'warning_level=3',
+    'c_std=c11',
+    'cpp_std=c++23',
+  ],
+)
+
+cc = meson.get_compiler('cpp')
+dl_dep = cc.find_library('dl', required: false)
+
+wayland_dep = dependency('wayland-client', version: '>= 1.22')
+vulkan_dep = dependency('vulkan', version: '>= 1.2')
+audio_dep = dependency('plainroot-audio', version: '>= 0.1.0')
+render_dep = dependency('plainroot-render', version: '>= 0.1.0')
+gfx_vulkan_dep = dependency('plainroot-gfx-vulkan', version: '>= 0.1.0')
+settings_client_dep = dependency('plainroot-settings-client', version: '>= 0.1.0')
+audio_visualizer_dep = dependency('plainroot-audio-visualizer', version: '>= 0.1.0')
+canvas_lua_dep = dependency('plainroot-canvas-lua', version: '>= 0.2.0')
+glib_dep = dependency('glib-2.0')
+core_dep = dependency('plainroot-core', version: '>= 0.3.0')
+ui_dep = dependency('plainroot-ui', version: '>= 0.28.0')
+
+wayland_scanner = find_program('wayland-scanner')
+wayland_protocols_dep = dependency('wayland-protocols', version: '>= 1.31')
+xdg_shell_xml = files(
+  wayland_protocols_dep.get_variable('pkgdatadir') / 'stable/xdg-shell/xdg-shell.xml',
+)
+layer_shell_xml = files('protocols/wlr-layer-shell-unstable-v1.xml')
+xdg_shell_code = custom_target(
+  'xdg-shell-private-code',
+  input: xdg_shell_xml,
+  output: 'xdg-shell-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
+)
+layer_shell_header = custom_target(
+  'layer-shell-client-header',
+  input: layer_shell_xml,
+  output: 'wlr-layer-shell-unstable-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
+)
+layer_shell_code = custom_target(
+  'layer-shell-private-code',
+  input: layer_shell_xml,
+  output: 'wlr-layer-shell-unstable-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
+)
+
+example_plugin = shared_module(
+  'plainroot-example-plugin',
+  'examples/example_plugin.c',
+  include_directories: include_directories('src'),
+  install: false,
+)
+
+visualizer_view_args = [
+  '-DPLAINROOT_AUDIO_VISUALIZER_VIEWS_DIR="' +
+    join_paths(get_option('prefix'), get_option('datadir'),
+               'plainroot-audio-visualizer', 'views') + '"',
+  '-DPLAINROOT_AUDIO_VISUALIZER_VIEWS_SOURCE_DIR="' +
+    (meson.current_source_dir() /
+     '../plainroot-audio-visualizer/views') + '"',
+]
+
+sound_visualizer_plugin = shared_module(
+  'plainroot-sound-visualizer',
+  'src/plugins/sound_visualizer.c',
+  include_directories: include_directories('src'),
+  c_args: visualizer_view_args,
+  dependencies: [audio_dep, audio_visualizer_dep, canvas_lua_dep, render_dep,
+                 core_dep],
+  install: false,
+)
+
+visualizer_overlay = executable(
+  'plainroot-audio-visualizer-overlay',
+  [
+    'src/visualizer_overlay_main.cpp',
+    'src/audio/pipewire_capture.cpp',
+    'src/audio/visualizer_process_lock.cpp',
+    'src/graphics/vulkan_renderer.cpp',
+    'src/plugins/canvas_theme.cpp',
+    'src/plugins/plugin_loader.cpp',
+    'src/plugins/sound_visualizer.c',
+    'src/plugins/wayland_plugin_host.cpp',
+    'src/wayland/wayland_outputs.cpp',
+    'src/wayland/overlay_surfaces.cpp',
+    xdg_shell_code,
+    layer_shell_header,
+    layer_shell_code,
+  ],
+  include_directories: include_directories('src'),
+  c_args: visualizer_view_args,
+  dependencies: [wayland_dep, vulkan_dep, audio_dep, render_dep,
+                 gfx_vulkan_dep, settings_client_dep, audio_visualizer_dep,
+                 canvas_lua_dep, core_dep, ui_dep, glib_dep, dl_dep],
+  install: true,
+)
+
+visualizer_service_config = configuration_data()
+visualizer_service_config.set('BINDIR', get_option('prefix') / get_option('bindir'))
+configure_file(
+  input: 'systemd/plainroot-audio-visualizer.service.in',
+  output: 'plainroot-audio-visualizer.service',
+  configuration: visualizer_service_config,
+  install: true,
+  install_dir: get_option('datadir') / 'systemd' / 'user',
+)
+
+plugin_loader_tests = executable(
+  'plainroot-plugins-plugin-loader-tests',
+  ['tests/plugin_loader_test.cpp', 'src/plugins/plugin_loader.cpp'],
+  dependencies: [audio_dep, dl_dep, render_dep],
+)
+
+test('plugin loader', plugin_loader_tests, args: [example_plugin.full_path()])
+test('sound visualizer plugin loader', plugin_loader_tests,
+     args: [sound_visualizer_plugin.full_path(), 'sound-visualizer'])
+test('sound visualizer legacy host palette', plugin_loader_tests,
+     args: [sound_visualizer_plugin.full_path(), 'sound-visualizer',
+            '--legacy-host'])
+test('sound visualizer partial accent override', plugin_loader_tests,
+     args: [sound_visualizer_plugin.full_path(), 'sound-visualizer',
+            '--accent-red-override'])
+test('sound visualizer waveform view', plugin_loader_tests,
+     args: [sound_visualizer_plugin.full_path(), 'sound-visualizer',
+            meson.current_source_dir() / '../plainroot-audio-visualizer/views/wave.lua'])
+test('sound visualizer wave-line view', plugin_loader_tests,
+     args: [sound_visualizer_plugin.full_path(), 'sound-visualizer',
+            meson.current_source_dir() / '../plainroot-audio-visualizer/views/wave_line.lua'])
+test('sound visualizer spectrum waves view', plugin_loader_tests,
+     args: [sound_visualizer_plugin.full_path(), 'sound-visualizer',
+            meson.current_source_dir() / '../plainroot-audio-visualizer/views/spectrum_waves.lua'])
+
+canvas_theme_tests = executable(
+  'plainroot-plugins-canvas-theme-tests',
+  ['tests/canvas_theme_test.cpp', 'src/plugins/canvas_theme.cpp'],
+  dependencies: [core_dep, ui_dep],
+)
+test('Canvas theme snapshot integration', canvas_theme_tests)

@@ -1,0 +1,527 @@
+#include "audio/pipewire_capture.hpp"
+#include "audio/visualizer_process_lock.hpp"
+#include "graphics/vulkan_renderer.hpp"
+#include "plugins/canvas_theme.hpp"
+#include "plugins/plugin_loader.hpp"
+#include "plugins/wayland_plugin_host.hpp"
+#include "wayland/overlay_surfaces.hpp"
+#include "wayland/wayland_outputs.hpp"
+
+#include <plainroot/audio/audio.h>
+#include <plainroot/render/render.h>
+#include <plainroot/settings/client.h>
+
+#include <glib.h>
+#include <wayland-client-core.h>
+
+#include <algorithm>
+#include <array>
+#include <cerrno>
+#include <chrono>
+#include <cmath>
+#include <csignal>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <poll.h>
+#include <string>
+#include <thread>
+#include <utility>
+
+extern "C" const plainroot_plugin_descriptor_v1* plainroot_plugin_query_v1();
+
+namespace {
+
+volatile std::sig_atomic_t stop_requested = 0;
+
+void stop_handler(int) { stop_requested = 1; }
+
+struct SettingsNotifications {
+  bool visualizer_changed = false;
+  bool selection_changed = false;
+};
+
+struct VisualizerPreferences {
+  plainroot_settings_visualizer_state_v1 state{};
+  std::string output_name;
+  std::string source_node_name;
+  std::string accent_color;
+  std::string default_output;
+  std::string active_theme;
+  std::string color_scheme;
+};
+
+void visualizer_state_changed(void* user_data, std::uint64_t) {
+  auto* notifications = static_cast<SettingsNotifications*>(user_data);
+  if (notifications != nullptr) notifications->visualizer_changed = true;
+}
+
+void selection_changed(void* user_data, plainroot_settings_key_v1 key,
+                      const char*) {
+  auto* notifications = static_cast<SettingsNotifications*>(user_data);
+  if (notifications == nullptr) return;
+  if (key == PLAINROOT_SETTINGS_KEY_ACTIVE_THEME ||
+      key == PLAINROOT_SETTINGS_KEY_COLOR_SCHEME ||
+      key == PLAINROOT_SETTINGS_KEY_DEFAULT_OUTPUT)
+    notifications->selection_changed = true;
+}
+
+bool read_preferences(plainroot_settings_client* client,
+                      VisualizerPreferences* preferences,
+                      std::string* error) {
+  if (client == nullptr || preferences == nullptr) {
+    if (error != nullptr) *error = "settings client or output is null";
+    return false;
+  }
+  std::array<char, 256> output_name{};
+  std::array<char, 256> source_node_name{};
+  std::array<char, 16> accent_color{};
+  std::array<char, 512> message{};
+  VisualizerPreferences result;
+  result.state.struct_size = sizeof(result.state);
+  if (plainroot_settings_client_get_visualizer_state_v1(
+          client, &result.state, output_name.data(), output_name.size(),
+          source_node_name.data(), source_node_name.size(),
+          accent_color.data(), accent_color.size(), message.data(),
+          message.size()) != PLAINROOT_SETTINGS_RESULT_OK) {
+    if (error != nullptr) *error = message.data();
+    return false;
+  }
+  result.output_name = output_name.data();
+  result.source_node_name = source_node_name.data();
+  result.accent_color = accent_color.data();
+  std::array<char, 1024> active_theme{};
+  std::array<char, 64> color_scheme{};
+  std::array<char, 256> default_output{};
+  message.fill('\0');
+  if (plainroot_settings_client_get_selection_snapshot_v1(
+          client, active_theme.data(), active_theme.size(),
+          color_scheme.data(), color_scheme.size(), default_output.data(),
+          default_output.size(), message.data(), message.size()) !=
+      PLAINROOT_SETTINGS_RESULT_OK) {
+    if (error != nullptr) *error = message.data();
+    return false;
+  }
+  result.active_theme = active_theme.data();
+  result.color_scheme = color_scheme.data();
+  result.default_output = default_output.data();
+  *preferences = std::move(result);
+  return true;
+}
+
+bool parse_accent(const std::string& value, float* color) {
+  if (color == nullptr || value.empty()) return false;
+  if (value.size() != 7 || value[0] != '#') return false;
+  for (std::size_t channel = 0; channel < 3; ++channel) {
+    const auto digit = [](char character) -> int {
+      if (character >= '0' && character <= '9') return character - '0';
+      if (character >= 'a' && character <= 'f') return character - 'a' + 10;
+      if (character >= 'A' && character <= 'F') return character - 'A' + 10;
+      return -1;
+    };
+    const int high = digit(value[1 + channel * 2]);
+    const int low = digit(value[2 + channel * 2]);
+    if (high < 0 || low < 0) return false;
+    color[channel] = static_cast<float>(high * 16 + low) / 255.0F;
+  }
+  return true;
+}
+
+const char* view_name(std::uint32_t view) {
+  switch (view) {
+    case PLAINROOT_SETTINGS_VISUALIZER_VIEW_BARS: return "bars";
+    case PLAINROOT_SETTINGS_VISUALIZER_VIEW_WAVE: return "wave";
+    case PLAINROOT_SETTINGS_VISUALIZER_VIEW_WAVE_LINE: return "wave_line";
+    case PLAINROOT_SETTINGS_VISUALIZER_VIEW_SPECTRUM_WAVES:
+      return "spectrum_waves";
+    default: return nullptr;
+  }
+}
+
+bool make_plugin_settings(const VisualizerPreferences& preferences,
+                          std::map<std::string, std::string>* settings,
+                          std::string* selected_output,
+                          std::string* error) {
+  if (settings == nullptr || selected_output == nullptr) return false;
+  const char* view = view_name(preferences.state.view);
+  if (view == nullptr) {
+    if (error != nullptr) *error = "Settingsd selected an unsupported visualizer view";
+    return false;
+  }
+  *selected_output = preferences.output_name.empty()
+                        ? preferences.default_output
+                        : preferences.output_name;
+  if (selected_output->empty()) {
+    if (error != nullptr)
+      *error = "no output is selected for the audio visualizer";
+    return false;
+  }
+  settings->clear();
+  (*settings)["output"] = *selected_output;
+  (*settings)["view"] = view;
+  (*settings)["bar_count"] = std::to_string(preferences.state.bar_count);
+  (*settings)["gain"] = std::to_string(preferences.state.gain);
+  if (!preferences.accent_color.empty()) {
+    float color[3]{};
+    if (!parse_accent(preferences.accent_color, color)) {
+      if (error != nullptr) *error = "Settingsd returned an invalid accent color";
+      return false;
+    }
+    (*settings)["color_r"] = std::to_string(color[0]);
+    (*settings)["color_g"] = std::to_string(color[1]);
+    (*settings)["color_b"] = std::to_string(color[2]);
+  }
+  return true;
+}
+
+bool read_canvas_theme(plainroot_settings_client* client,
+                       const VisualizerPreferences& preferences,
+                       plainroot_plugin_canvas_theme_v1* theme) {
+  if (client == nullptr || theme == nullptr) return false;
+  std::string error;
+  return plainroot::plugins::load_canvas_theme(
+             preferences.active_theme, preferences.color_scheme, theme,
+             &error) &&
+         theme->struct_size >= sizeof(*theme);
+}
+
+class OverlayRuntime final {
+ public:
+  explicit OverlayRuntime(plainroot::audio::VisualizerProcessLock& lock,
+                          bool debug)
+      : surfaces_(outputs_), plugin_host_(surfaces_, lock), debug_(debug) {
+    outputs_.set_debug(debug_);
+  }
+
+  bool initialize(plainroot_settings_client* settings_client,
+                  const VisualizerPreferences& preferences,
+                  std::string* error) {
+    if (!outputs_.initialize(error)) return false;
+    target_output_ = preferences.output_name.empty()
+                         ? preferences.default_output
+                         : preferences.output_name;
+    if (target_output_.empty()) {
+      waiting_for_output_ = true;
+      output_revision_ = outputs_.revision();
+      return true;
+    }
+    if (!make_plugin_settings(preferences, &plugin_settings_, &target_output_,
+                              error)) {
+      return false;
+    }
+    const auto available = std::any_of(
+        outputs_.outputs().begin(), outputs_.outputs().end(),
+        [this](const auto& entry) {
+          return entry.second.name == target_output_ && entry.second.ready;
+        });
+    if (!available) {
+      waiting_for_output_ = true;
+      output_revision_ = outputs_.revision();
+      return true;
+    }
+
+    plainroot_plugin_canvas_theme_v1 theme{};
+    theme.struct_size = sizeof(theme);
+    if (read_canvas_theme(settings_client, preferences, &theme))
+      (void)plugin_host_.set_canvas_theme(theme);
+
+    plugin_runtime_ = plainroot::plugins::PluginRuntime::prepare_builtin(
+        plainroot_plugin_query_v1(), plugin_settings_, plugin_host_.api(),
+        error);
+    if (plugin_runtime_ == nullptr) return false;
+    if (!surfaces_.sync_plugin_surfaces(error)) return false;
+
+    capture_ = std::make_unique<plainroot::audio::PipeWireCapture>();
+    if (!capture_->configure_source(preferences.state.source_kind,
+                                    preferences.source_node_name.c_str(), error) ||
+        !capture_->configure_spectrum(2048, 1, 0.35, 50, 10000, error) ||
+        !capture_->start(error))
+      return false;
+
+    renderer_ = std::make_unique<plainroot::graphics::VulkanRenderer>(
+        surfaces_);
+    if (!renderer_->initialize(error)) return false;
+    waiting_for_output_ = false;
+    output_revision_ = outputs_.revision();
+    return true;
+  }
+
+  bool wait_for_wayland_events(int timeout_ms, std::string* error) {
+    auto* display = outputs_.display();
+    if (display == nullptr) return true;
+    if (wl_display_dispatch_pending(display) < 0) {
+      if (error != nullptr) *error = "Wayland pending-event dispatch failed";
+      return false;
+    }
+    const int fd = wl_display_get_fd(display);
+    if (fd < 0) {
+      if (error != nullptr) *error = "unable to get Wayland display file descriptor";
+      return false;
+    }
+    struct pollfd descriptor {fd, POLLIN, 0};
+    const int result = poll(&descriptor, 1, timeout_ms);
+    if (result < 0) {
+      if (errno == EINTR) return true;
+      if (error != nullptr) *error = "Wayland event wait failed";
+      return false;
+    }
+    if (result == 0) return true;
+    if ((descriptor.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+      if (error != nullptr) *error = "Wayland display connection was closed";
+      return false;
+    }
+    if ((descriptor.revents & POLLIN) != 0 && wl_display_dispatch(display) < 0) {
+      if (errno == EINTR) return true;
+      if (error != nullptr) *error = "Wayland event dispatch failed";
+      return false;
+    }
+    return true;
+  }
+
+  bool render_frame(std::string* error) {
+    if (renderer_ == nullptr || plugin_runtime_ == nullptr || capture_ == nullptr ||
+        !surfaces_.ready_for_plugin_frame())
+      return true;
+    const auto snapshot = capture_->latest_snapshot();
+    double audio_level = 0.0;
+    for (const auto value : snapshot.spectrum)
+      if (std::isfinite(value)) audio_level = std::max(audio_level, value);
+    const auto timestamp = snapshot.timestamp_ns != 0
+                               ? snapshot.timestamp_ns
+                               : static_cast<std::uint64_t>(
+                                     std::chrono::duration_cast<
+                                         std::chrono::nanoseconds>(
+                                         std::chrono::steady_clock::now()
+                                             .time_since_epoch())
+                                         .count());
+    plainroot_plugin_frame_v1 frame{
+        sizeof(plainroot_plugin_frame_v1), timestamp, audio_level,
+        snapshot.spectrum.data(),
+        static_cast<std::uint32_t>(snapshot.spectrum.size()),
+        snapshot.spectrum_channels, snapshot.waveform.data(),
+        static_cast<std::uint32_t>(snapshot.waveform.size())};
+    if (!plugin_runtime_->update(frame, error)) return false;
+    plainroot::render::CommandListV2 commands;
+    if (!plugin_runtime_->render(frame, &commands, error) ||
+        !renderer_->update_commands(commands, error) ||
+        !surfaces_.request_plugin_frame_callbacks() ||
+        !renderer_->render_frame(error)) {
+      if (error != nullptr && error->empty())
+        *error = "unable to schedule or present an overlay frame";
+      return false;
+    }
+    return true;
+  }
+
+  bool needs_rebuild() const {
+    const auto current_output_revision = outputs_.revision();
+    if (current_output_revision != output_revision_) {
+      if (debug_)
+        std::fprintf(stderr,
+                     "plainroot-audio-visualizer-overlay: output topology changed (%llu -> %llu)\n",
+                     static_cast<unsigned long long>(output_revision_),
+                     static_cast<unsigned long long>(current_output_revision));
+      return true;
+    }
+    if (renderer_ != nullptr && renderer_->needs_recreate())
+      return true;
+    for (const auto& [handle, info] : surfaces_.plugin_surfaces()) {
+      (void)handle;
+      if (info.closed) return true;
+    }
+    return false;
+  }
+
+  bool waiting_for_output() const { return waiting_for_output_; }
+
+ private:
+  plainroot::wayland::OutputManager outputs_;
+  plainroot::wayland::OverlaySurfaceManager surfaces_;
+  plainroot::plugins::WaylandPluginHost plugin_host_;
+  std::map<std::string, std::string> plugin_settings_;
+  std::string target_output_;
+  std::unique_ptr<plainroot::plugins::PluginRuntime> plugin_runtime_;
+  std::unique_ptr<plainroot::audio::PipeWireCapture> capture_;
+  std::unique_ptr<plainroot::graphics::VulkanRenderer> renderer_;
+  std::uint64_t output_revision_ = 0;
+  bool waiting_for_output_ = false;
+  bool debug_ = false;
+};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  bool debug = false;
+  for (int index = 1; index < argc; ++index) {
+    if (std::strcmp(argv[index], "--debug") == 0) {
+      debug = true;
+    } else if (std::strcmp(argv[index], "--help") == 0) {
+      std::puts("Usage: plainroot-audio-visualizer-overlay [--debug]");
+      return 0;
+    } else {
+      std::fprintf(stderr,
+                   "plainroot-audio-visualizer-overlay: unknown argument: %s\n",
+                   argv[index]);
+      return 2;
+    }
+  }
+  struct sigaction action {};
+  action.sa_handler = stop_handler;
+  sigemptyset(&action.sa_mask);
+  if (sigaction(SIGINT, &action, nullptr) != 0 ||
+      sigaction(SIGTERM, &action, nullptr) != 0) {
+    std::fprintf(stderr,
+                 "plainroot-audio-visualizer-overlay: unable to install signal handlers\n");
+    return 1;
+  }
+
+  std::array<char, 512> message{};
+  std::unique_ptr<plainroot_settings_client,
+                  decltype(&plainroot_settings_client_destroy)>
+      settings_client(
+          plainroot_settings_client_create_v1(message.data(), message.size()),
+          plainroot_settings_client_destroy);
+  if (settings_client == nullptr) {
+    std::fprintf(stderr,
+                 "plainroot-audio-visualizer-overlay: Settingsd is unavailable: %s\n",
+                 message.data());
+    return 1;
+  }
+  SettingsNotifications notifications;
+  if (plainroot_settings_client_subscribe_visualizer_state_changes_v1(
+          settings_client.get(), visualizer_state_changed, &notifications) !=
+          PLAINROOT_SETTINGS_RESULT_OK ||
+      plainroot_settings_client_subscribe_changes_v1(
+          settings_client.get(), selection_changed, &notifications) !=
+          PLAINROOT_SETTINGS_RESULT_OK) {
+    std::fprintf(stderr,
+                 "plainroot-audio-visualizer-overlay: unable to subscribe to Settingsd changes\n");
+    return 1;
+  }
+
+  plainroot::audio::VisualizerProcessLock visualizer_lock;
+  std::unique_ptr<OverlayRuntime> runtime;
+  VisualizerPreferences preferences;
+  bool have_preferences = false;
+  bool refresh_preferences = true;
+  bool retry_lock = false;
+  bool active_logged = false;
+  auto next_settings_retry = std::chrono::steady_clock::now();
+  auto next_runtime_retry = std::chrono::steady_clock::now();
+  auto next_lock_retry = std::chrono::steady_clock::now();
+  std::string last_wait_message;
+  const auto report_wait = [&last_wait_message](const std::string& current) {
+    if (current == last_wait_message) return;
+    last_wait_message = current;
+    std::fprintf(stderr, "plainroot-audio-visualizer-overlay: %s\n",
+                 current.c_str());
+  };
+
+  while (stop_requested == 0) {
+    (void)g_main_context_iteration(nullptr, FALSE);
+    plainroot_settings_client_dispatch_v1(settings_client.get());
+    const auto now = std::chrono::steady_clock::now();
+    if (notifications.visualizer_changed || notifications.selection_changed) {
+      notifications.visualizer_changed = false;
+      notifications.selection_changed = false;
+      refresh_preferences = true;
+      next_settings_retry = now;
+    }
+    if (refresh_preferences && now >= next_settings_retry) {
+      VisualizerPreferences updated;
+      std::string error;
+      if (!read_preferences(settings_client.get(), &updated, &error)) {
+        report_wait("unable to refresh preferences: " + error);
+        next_settings_retry = now + std::chrono::seconds(1);
+      } else {
+        refresh_preferences = false;
+        runtime.reset();
+        preferences = std::move(updated);
+        have_preferences = true;
+        active_logged = false;
+        if (preferences.state.enabled == 0) {
+          visualizer_lock.release();
+          retry_lock = false;
+          last_wait_message.clear();
+        } else {
+          retry_lock = true;
+          next_lock_retry = now;
+        }
+      }
+    }
+
+    if (have_preferences && preferences.state.enabled != 0 && runtime != nullptr &&
+        runtime->needs_rebuild()) {
+      runtime.reset();
+      retry_lock = true;
+      active_logged = false;
+      next_runtime_retry = now;
+    }
+
+    if (have_preferences && preferences.state.enabled != 0 && runtime == nullptr &&
+        now >= next_runtime_retry && retry_lock && now >= next_lock_retry) {
+      std::string lock_error;
+      const auto lock_result = visualizer_lock.acquire(&lock_error);
+      if (lock_result == plainroot::audio::VisualizerLockResult::held_by_other_process) {
+        report_wait("waiting for another visualizer process to release the overlay");
+        next_lock_retry = now + std::chrono::seconds(1);
+      } else if (lock_result == plainroot::audio::VisualizerLockResult::unavailable) {
+        report_wait("visualizer ownership is unavailable: " + lock_error);
+        next_lock_retry = now + std::chrono::seconds(2);
+      } else {
+        auto candidate = std::make_unique<OverlayRuntime>(visualizer_lock,
+                                                          debug);
+        std::string runtime_error;
+        if (!candidate->initialize(settings_client.get(), preferences,
+                                   &runtime_error)) {
+          report_wait("unable to start visualizer overlay: " + runtime_error);
+          next_runtime_retry = now + std::chrono::seconds(2);
+        } else {
+          if (candidate->waiting_for_output())
+            report_wait("waiting for the selected output to connect");
+          else
+            last_wait_message.clear();
+          runtime = std::move(candidate);
+          retry_lock = false;
+        }
+      }
+    }
+
+    if (runtime != nullptr) {
+      std::string runtime_error;
+      if (!runtime->render_frame(&runtime_error)) {
+        report_wait("rendering failed: " + runtime_error);
+        runtime.reset();
+        retry_lock = true;
+        active_logged = false;
+        next_runtime_retry = std::chrono::steady_clock::now() +
+                             std::chrono::seconds(2);
+      } else if (debug && !active_logged) {
+        active_logged = true;
+        std::fprintf(stderr,
+                     "plainroot-audio-visualizer-overlay: active on %s\n",
+                     preferences.output_name.empty()
+                         ? preferences.default_output.c_str()
+                         : preferences.output_name.c_str());
+      }
+    }
+
+    if (runtime != nullptr) {
+      std::string dispatch_error;
+      if (!runtime->wait_for_wayland_events(16, &dispatch_error)) {
+        report_wait("Wayland connection failed: " + dispatch_error);
+        runtime.reset();
+        retry_lock = true;
+        active_logged = false;
+        next_runtime_retry = std::chrono::steady_clock::now() +
+                             std::chrono::seconds(2);
+      }
+    } else {
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+  }
+  return 0;
+}
