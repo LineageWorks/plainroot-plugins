@@ -87,8 +87,8 @@ preferences from Settingsd and uses the same PipeWire and Canvas Lua renderer.
 Run one visualizer at a time per Wayland session.
 
 The overlay uses the private built-in visualizer and C adapter described in
-[Legacy visualizer plugin ABI](docs/plugin-abi.md). Desktop editing and panel
-integration are tracked in the
+[Legacy visualizer plugin ABI](docs/plugin-abi.md). Desktop widget development
+is tracked in the
 [plainroot-plugins proposal](../plainroot-docs/plainroot-desktop-widgets-proposal.md).
 
 Build and stage this project through the desktop workspace:
