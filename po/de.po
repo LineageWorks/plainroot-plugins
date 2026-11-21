@@ -11,8 +11,51 @@ msgstr "Uhr"
 msgid "Weather data by Open-Meteo"
 msgstr "Wetterdaten von Open-Meteo"
 
-msgid "Usage: plainroot-plugins [--config FILE] [--check]"
-msgstr "Aufruf: plainroot-plugins [--config DATEI] [--check]"
+msgid "Usage: plainroot-pluginsd --run [--headless] [--config FILE]\n       plainroot-pluginsd --status | --stop\n       plainroot-pluginsd --check [--config FILE]"
+msgstr "Aufruf: plainroot-pluginsd --run [--headless] [--config DATEI]\n        plainroot-pluginsd --status | --stop\n        plainroot-pluginsd --check [--config DATEI]"
+
+msgid "Cannot connect to the session bus."
+msgstr "Keine Verbindung zum Sitzungsbus möglich."
+
+msgid "Cannot determine whether the widget host is running."
+msgstr "Der Status des Widget-Dienstes konnte nicht ermittelt werden."
+
+msgid "Set XDG_RUNTIME_DIR to run the widget host in the background."
+msgstr "Setzen Sie XDG_RUNTIME_DIR, um den Widget-Dienst im Hintergrund zu starten."
+
+msgid "Cannot detach the widget host."
+msgstr "Der Widget-Dienst konnte nicht in den Hintergrund versetzt werden."
+
+msgid "Cannot report widget host startup."
+msgstr "Der Start des Widget-Dienstes konnte nicht bestätigt werden."
+
+#, c-format
+msgid "Unable to start the widget host in the background. Log: %s\n"
+msgstr "Der Widget-Dienst konnte nicht im Hintergrund gestartet werden. Protokoll: %s\n"
+
+msgid "plainroot-pluginsd is running."
+msgstr "plainroot-pluginsd läuft."
+
+msgid "plainroot-pluginsd is not running."
+msgstr "plainroot-pluginsd läuft nicht."
+
+msgid "The widget host did not accept the stop request."
+msgstr "Der Widget-Dienst hat die Anforderung zum Beenden abgelehnt."
+
+msgid "plainroot-pluginsd stopped."
+msgstr "plainroot-pluginsd wurde beendet."
+
+msgid "The widget host did not stop in time."
+msgstr "Der Widget-Dienst wurde nicht rechtzeitig beendet."
+
+msgid "plainroot-pluginsd is already running."
+msgstr "plainroot-pluginsd läuft bereits."
+
+msgid "Cannot connect to the Wayland display."
+msgstr "Keine Verbindung zum Wayland-Display möglich."
+
+msgid "The Wayland display connection closed."
+msgstr "Die Verbindung zum Wayland-Display wurde geschlossen."
 
 msgid "Unable to start widget"
 msgstr "Widget kann nicht gestartet werden"

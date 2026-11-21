@@ -11,8 +11,51 @@ msgstr "Часы"
 msgid "Weather data by Open-Meteo"
 msgstr "Данные Open-Meteo"
 
-msgid "Usage: plainroot-plugins [--config FILE] [--check]"
-msgstr "Использование: plainroot-plugins [--config ФАЙЛ] [--check]"
+msgid "Usage: plainroot-pluginsd --run [--headless] [--config FILE]\n       plainroot-pluginsd --status | --stop\n       plainroot-pluginsd --check [--config FILE]"
+msgstr "Использование: plainroot-pluginsd --run [--headless] [--config ФАЙЛ]\n                plainroot-pluginsd --status | --stop\n                plainroot-pluginsd --check [--config ФАЙЛ]"
+
+msgid "Cannot connect to the session bus."
+msgstr "Не удалось подключиться к шине сеанса."
+
+msgid "Cannot determine whether the widget host is running."
+msgstr "Не удалось определить, запущена ли служба виджетов."
+
+msgid "Set XDG_RUNTIME_DIR to run the widget host in the background."
+msgstr "Задайте XDG_RUNTIME_DIR, чтобы запустить службу виджетов в фоне."
+
+msgid "Cannot detach the widget host."
+msgstr "Не удалось перевести службу виджетов в фоновый режим."
+
+msgid "Cannot report widget host startup."
+msgstr "Не удалось подтвердить запуск службы виджетов."
+
+#, c-format
+msgid "Unable to start the widget host in the background. Log: %s\n"
+msgstr "Не удалось запустить службу виджетов в фоне. Журнал: %s\n"
+
+msgid "plainroot-pluginsd is running."
+msgstr "plainroot-pluginsd запущен."
+
+msgid "plainroot-pluginsd is not running."
+msgstr "plainroot-pluginsd не запущен."
+
+msgid "The widget host did not accept the stop request."
+msgstr "Служба виджетов не приняла запрос на остановку."
+
+msgid "plainroot-pluginsd stopped."
+msgstr "plainroot-pluginsd остановлен."
+
+msgid "The widget host did not stop in time."
+msgstr "Служба виджетов не остановилась вовремя."
+
+msgid "plainroot-pluginsd is already running."
+msgstr "plainroot-pluginsd уже запущен."
+
+msgid "Cannot connect to the Wayland display."
+msgstr "Не удалось подключиться к дисплею Wayland."
+
+msgid "The Wayland display connection closed."
+msgstr "Соединение с дисплеем Wayland закрыто."
 
 msgid "Unable to start widget"
 msgstr "Не удалось запустить виджет"

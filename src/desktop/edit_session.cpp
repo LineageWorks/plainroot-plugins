@@ -1,6 +1,7 @@
 #include "edit_session.hpp"
 
 #include "editor.hpp"
+#include "localization.hpp"
 #include "../edit_protocol.h"
 
 #include <systemd/sd-bus.h>
@@ -45,7 +46,7 @@ void EditSession::set_enabled(bool enabled) {
       }, stop);
     } catch (const std::exception& error) {
       if (!started) startup.set_exception(std::current_exception());
-      else std::fprintf(stderr, "plainroot-plugins: %s\n", error.what());
+      else std::fprintf(stderr, "plainroot-pluginsd: %s\n", error.what());
     }
     enabled_ = false;
   });
@@ -73,6 +74,12 @@ LayoutChanges EditSession::take_changes() {
 }
 
 namespace {
+int shutdown(sd_bus_message* message, void* data, sd_bus_error*) {
+  const int result = sd_bus_reply_method_return(message, "");
+  if (result >= 0) static_cast<EditSession*>(data)->request_shutdown();
+  return result;
+}
+
 template <auto Get>
 int get_switch(sd_bus_message* message, void* data, sd_bus_error*) {
   return sd_bus_reply_method_return(message, "b", (static_cast<EditSession*>(data)->*Get)());
@@ -86,7 +93,7 @@ int set_switch(sd_bus_message* message, void* data, sd_bus_error* error) {
   try {
     (static_cast<EditSession*>(data)->*Set)(enabled);
   } catch (const std::exception& ex) {
-    std::fprintf(stderr, "plainroot-plugins: %s\n", ex.what());
+    std::fprintf(stderr, "plainroot-pluginsd: %s\n", ex.what());
     return sd_bus_error_setf(error, SD_BUS_ERROR_FAILED, "%s", ex.what());
   }
   return sd_bus_reply_method_return(message, "");
@@ -98,6 +105,7 @@ const sd_bus_vtable vtable[]{
     SD_BUS_METHOD(PLAINROOT_PLUGINS_SET_EDIT_MODE, "b", "", set_switch<&EditSession::set_enabled>, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD(PLAINROOT_PLUGINS_GET_WIDGETS_ENABLED, "", "b", get_switch<&EditSession::widgets_enabled>, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD(PLAINROOT_PLUGINS_SET_WIDGETS_ENABLED, "b", "", set_switch<&EditSession::set_widgets_enabled>, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD(PLAINROOT_PLUGINS_SHUTDOWN, "", "", shutdown, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_VTABLE_END,
 };
 }
@@ -109,8 +117,9 @@ sd_bus* register_edit_session(EditSession& session) {
   const auto status = sd_bus_add_object_vtable(bus.get(), nullptr, PLAINROOT_PLUGINS_BUS_PATH,
       PLAINROOT_PLUGINS_BUS_INTERFACE, vtable, &session);
   if (status < 0) throw std::runtime_error("unable to register widget edit mode");
-  if (sd_bus_request_name(bus.get(), PLAINROOT_PLUGINS_BUS_NAME, 0) < 0)
-    throw std::runtime_error("unable to acquire the widget host's session name");
+  const int acquired = sd_bus_request_name(bus.get(), PLAINROOT_PLUGINS_BUS_NAME, 0);
+  if (acquired == -EEXIST) throw std::runtime_error(tr("plainroot-pluginsd is already running."));
+  if (acquired < 0) throw std::runtime_error("unable to acquire the widget host's session name");
   return bus.release();
 }
 }

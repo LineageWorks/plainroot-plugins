@@ -142,7 +142,7 @@ plainroot_ui_result_v1 on_input(void* data, plainroot_ui_widget*, const plainroo
     *handled = static_cast<Layer*>(data)->input(*event) ? PLAINROOT_UI_EVENT_HANDLED_NO_DEFAULT :
                                                        PLAINROOT_UI_EVENT_UNHANDLED;
   } catch (const std::exception& error) {
-    std::fprintf(stderr, "plainroot-plugins: %s: %s\n", tr("Widget placement could not be saved"), error.what());
+    std::fprintf(stderr, "plainroot-pluginsd: %s: %s\n", tr("Widget placement could not be saved"), error.what());
     *handled = PLAINROOT_UI_EVENT_HANDLED_NO_DEFAULT;
   }
   return PLAINROOT_UI_RESULT_OK;

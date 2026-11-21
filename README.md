@@ -1,6 +1,6 @@
 # plainroot-plugins
 
-`plainroot-plugins` launches the bundled Clock, Weather, and Sound Visualizer
+`plainroot-pluginsd` launches the bundled Clock, Weather, and Sound Visualizer
 widgets in a Wayland session with layer-shell support. Each package registers
 its Lua service and widget in `plugin.lua`. The host supervises a separate
 worker for each configured widget instance.
@@ -23,12 +23,28 @@ and the widget can display the last successful forecast from its local cache.
 [Open-Meteo geocoding result](https://geocoding-api.open-meteo.com/v1/search?name=nazareth&count=10&language=en&format=json) ·
 [Forecast API](https://open-meteo.com/en/docs)
 
-From the desktop workspace, run `just run-plugins` or
-`just run-staged plainroot-plugins`. To try the layout inside an isolated
-session, run the following after building the workspace.
+## Runtime commands
 
 ```sh
-just debug-session --laptop -- ./build/plainroot-plugins/plainroot-plugins
+plainroot-pluginsd --run
+plainroot-pluginsd --run --headless
+plainroot-pluginsd --status
+plainroot-pluginsd --stop
+```
+
+`--run` starts the host in the foreground. `--headless` detaches it and
+appends logs to `$XDG_RUNTIME_DIR/plainroot-pluginsd.log`. Background runs,
+`--status`, and `--stop` use the current session bus. `--status` exits with
+status 3 when the host is absent. `--stop` waits for a running host and its
+widget workers to shut down. Stop a foreground run without a session bus
+with Ctrl+C.
+
+From the workspace, use `just run-pluginsd --run` or
+`just run-staged plainroot-pluginsd --run`. To try the layout inside an
+isolated session, run the following after building the workspace.
+
+```sh
+just debug-session --laptop -- ./build/plainroot-plugins/plainroot-pluginsd --run
 ```
 
 Copy [the preset](config/desktop.json) to

@@ -1,4 +1,5 @@
 #include "config.hpp"
+#include "daemon_control.hpp"
 #include "edit_session.hpp"
 #include "localization.hpp"
 #include "placement_channel.hpp"
@@ -37,7 +38,9 @@ volatile std::sig_atomic_t stopping = 0;
 void stop(int) { stopping = 1; }
 
 const char* usage() {
-  return tr("Usage: plainroot-plugins [--config FILE] [--check]");
+  return tr("Usage: plainroot-pluginsd --run [--headless] [--config FILE]\n"
+            "       plainroot-pluginsd --status | --stop\n"
+            "       plainroot-pluginsd --check [--config FILE]");
 }
 
 void check(const Widget& widget) {
@@ -99,7 +102,7 @@ int spawn(Child& child, const std::string& config) {
 
 void start(Child& child, const std::string& config) {
   if (const int error = spawn(child, config); error != 0) {
-    std::fprintf(stderr, "plainroot-plugins: %s: %s (%d)\n", child.id.c_str(),
+    std::fprintf(stderr, "plainroot-pluginsd: %s: %s (%d)\n", child.id.c_str(),
                  tr("Unable to start widget"), error);
     child.retry = Clock::now() + 3s;
   }
@@ -141,8 +144,8 @@ void stop_children(std::vector<Child>& children) {
   }
 }
 
-bool outputs_changed(plainroot_wayland_display* display) {
-  if (!display || !plainroot_wayland_display_dispatch(display, 0, nullptr, 0)) return false;
+std::optional<bool> outputs_changed(plainroot_wayland_display* display) {
+  if (!plainroot_wayland_display_dispatch(display, 0, nullptr, 0)) return std::nullopt;
   bool changed = false;
   plainroot_wayland_event_v1 event{};
   event.struct_size = sizeof(event);
@@ -154,7 +157,7 @@ bool outputs_changed(plainroot_wayland_display* display) {
 }
 
 int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& config,
-              const std::filesystem::path& destination) {
+              const std::filesystem::path& destination, const Ready& ready = {}) {
   struct sigaction handler{};
   handler.sa_handler = stop;
   sigemptyset(&handler.sa_mask);
@@ -170,14 +173,19 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
 
   EditSession edit(config, destination, widgets);
   std::unique_ptr<sd_bus, decltype(&sd_bus_unref)> bus(register_edit_session(edit), sd_bus_unref);
+  if (ready && !bus) throw std::runtime_error(tr("Cannot connect to the session bus."));
   plainroot_wayland_display_options_v1 output_options{};
   output_options.struct_size = sizeof(output_options);
   plainroot_wayland_display* monitor = nullptr;
-  (void)plainroot_wayland_display_create(&output_options, &monitor, nullptr, 0);
+  if (!plainroot_wayland_display_create(&output_options, &monitor, nullptr, 0))
+    throw std::runtime_error(tr("Cannot connect to the Wayland display."));
   std::unique_ptr<plainroot_wayland_display, decltype(&plainroot_wayland_display_destroy)>
       outputs(monitor, plainroot_wayland_display_destroy);
-  (void)outputs_changed(outputs.get());
+  if (!outputs_changed(outputs.get()).has_value())
+    throw std::runtime_error(tr("Cannot connect to the Wayland display."));
+  if (ready) ready();
   bool widgets_running = true;
+  int result = 0;
   while (!stopping) {
     for (int i = 0; bus && i < 16; ++i) {
       const int status = sd_bus_process(bus.get(), nullptr);
@@ -186,6 +194,18 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
         bus.reset();
       }
       if (status <= 0) break;
+    }
+    if (stopping || edit.shutdown_requested()) break;
+    if (ready && !bus) {
+      std::fprintf(stderr, "plainroot-pluginsd: %s\n", tr("Cannot connect to the session bus."));
+      result = 1;
+      break;
+    }
+    const auto reflow = outputs_changed(outputs.get());
+    if (!reflow.has_value()) {
+      std::fprintf(stderr, "plainroot-pluginsd: %s\n", tr("The Wayland display connection closed."));
+      result = 1;
+      break;
     }
     if (!edit.widgets_enabled()) {
       if (widgets_running) stop_children(children);
@@ -196,10 +216,9 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
     widgets_running = true;
     const auto changes = edit.take_changes();
     const auto active_config = changes.config.string();
-    const bool reflow = outputs_changed(outputs.get());
-    if (reflow && edit.enabled()) edit.set_enabled(false);
+    if (*reflow && edit.enabled()) edit.set_enabled(false);
     for (auto& child : children) {
-      if (reflow) {
+      if (*reflow) {
         child.retry = Clock::now();
         if (child.pid > 0 && !child.restarting) {
           child.restarting = true;
@@ -224,14 +243,30 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
   }
   edit.set_enabled(false);
   stop_children(children);
-  return 0;
+  return result;
+}
+
+enum class Mode { run, check, status, stop };
+
+std::optional<Mode> command(std::string_view argument) {
+  if (argument == "--run") return Mode::run;
+  if (argument == "--check") return Mode::check;
+  if (argument == "--status") return Mode::status;
+  if (argument == "--stop") return Mode::stop;
+  return std::nullopt;
+}
+
+int invalid_usage() {
+  std::fprintf(stderr, "%s\n", usage());
+  return 2;
 }
 }
 
 int main(int argc, char** argv) {
   try {
     initialize_locale();
-    bool validate = false;
+    std::optional<Mode> mode;
+    bool headless = false;
     std::filesystem::path config;
     std::string worker;
     int placement = -1;
@@ -240,15 +275,23 @@ int main(int argc, char** argv) {
       if (argument == "--help") { std::puts(usage()); return 0; }
       if (argument == "--config" && i + 1 < argc) config = argv[++i];
       else if (argument == "--worker" && i + 1 < argc) worker = argv[++i];
-      else if (argument == "--check") validate = true;
+      else if (argument == "--headless") headless = true;
       else if (argument == worker_placement_flag) placement = worker_placement_fd;
-      else { std::fprintf(stderr, "%s\n", usage()); return 2; }
+      else if (const auto requested = command(argument); requested && !mode) mode = requested;
+      else return invalid_usage();
     }
+    if (mode == Mode::status || mode == Mode::stop) {
+      if (argc != 2) return invalid_usage();
+      return mode == Mode::status ? daemon_status() : stop_daemon();
+    }
+    if ((headless && (mode == Mode::check || !worker.empty())) ||
+        (placement >= 0 && worker.empty()) || (!worker.empty() && mode))
+      return invalid_usage();
     const bool use_default = config.empty();
     if (use_default) config = default_config();
     config = std::filesystem::absolute(config);
     const auto widgets = load_config(config);
-    if (validate) {
+    if (mode == Mode::check) {
       for (const auto& widget : widgets) {
         check(widget);
         std::printf("%s %s", widget.id.c_str(), widget.output.c_str());
@@ -269,9 +312,12 @@ int main(int argc, char** argv) {
       return 0;
     }
     if (!worker.empty()) return run_widget(find_widget(widgets, worker), placement);
-    return supervise(widgets, config, use_default ? user_config() : config);
+    const auto destination = use_default ? user_config() : config;
+    if (headless)
+      return run_detached([&](const Ready& ready) { return supervise(widgets, config, destination, ready); });
+    return supervise(widgets, config, destination);
   } catch (const std::exception& error) {
-    std::fprintf(stderr, "plainroot-plugins: %s\n", error.what());
+    std::fprintf(stderr, "plainroot-pluginsd: %s\n", error.what());
     return 1;
   }
 }

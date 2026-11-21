@@ -53,7 +53,7 @@ void action(void*, const char* id, uint32_t length) noexcept {
   GError* error = nullptr;
   if (!g_spawn_async(nullptr, argv, nullptr, G_SPAWN_SEARCH_PATH,
                      nullptr, nullptr, nullptr, &error)) {
-    std::fprintf(stderr, "plainroot-plugins: %s: %s\n",
+    std::fprintf(stderr, "plainroot-pluginsd: %s: %s\n",
                  tr("Unable to open the weather source"), error->message);
     g_error_free(error);
   }
@@ -176,7 +176,7 @@ struct PublishedState {
       if (state.resources->window)
         plainroot_toolkit_window_request_redraw(state.resources->window);
     } catch (const std::exception& e) {
-      std::fprintf(stderr, "plainroot-plugins: %s\n", e.what());
+      std::fprintf(stderr, "plainroot-pluginsd: %s\n", e.what());
       plainroot_toolkit_application_quit(state.resources->app);
     }
   }
@@ -247,7 +247,7 @@ void run_updates(Resources& resources, const Widget& widget, std::stop_token sto
       }
     }
   } catch (const std::exception& e) {
-    std::fprintf(stderr, "plainroot-plugins: %s: %s\n", widget.id.c_str(), e.what());
+    std::fprintf(stderr, "plainroot-pluginsd: %s: %s\n", widget.id.c_str(), e.what());
   }
 }
 
@@ -342,7 +342,7 @@ int run_widget(const Widget& widget, int placement_fd) {
   if (placement_fd >= 0) {
     placement = std::jthread([&](std::stop_token stop) {
       try { watch_placement(resources, widget, placement_fd, output, stop); }
-      catch (const std::exception& ex) { std::fprintf(stderr, "plainroot-plugins: %s\n", ex.what()); }
+      catch (const std::exception& ex) { std::fprintf(stderr, "plainroot-pluginsd: %s\n", ex.what()); }
     });
   }
   const auto result = plainroot_toolkit_application_run_v1(resources.app, error.data(), error.size());

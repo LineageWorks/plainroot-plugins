@@ -11,8 +11,51 @@ msgstr "الساعة"
 msgid "Weather data by Open-Meteo"
 msgstr "بيانات الطقس من Open-Meteo"
 
-msgid "Usage: plainroot-plugins [--config FILE] [--check]"
-msgstr "الاستخدام: plainroot-plugins [--config ملف] [--check]"
+msgid "Usage: plainroot-pluginsd --run [--headless] [--config FILE]\n       plainroot-pluginsd --status | --stop\n       plainroot-pluginsd --check [--config FILE]"
+msgstr "الاستخدام: plainroot-pluginsd --run [--headless] [--config ملف]\n           plainroot-pluginsd --status | --stop\n           plainroot-pluginsd --check [--config ملف]"
+
+msgid "Cannot connect to the session bus."
+msgstr "تعذّر الاتصال بناقل الجلسة."
+
+msgid "Cannot determine whether the widget host is running."
+msgstr "تعذّر تحديد ما إذا كانت خدمة أدوات سطح المكتب قيد التشغيل."
+
+msgid "Set XDG_RUNTIME_DIR to run the widget host in the background."
+msgstr "اضبط XDG_RUNTIME_DIR لتشغيل خدمة الأدوات في الخلفية."
+
+msgid "Cannot detach the widget host."
+msgstr "تعذّر تشغيل خدمة الأدوات في الخلفية."
+
+msgid "Cannot report widget host startup."
+msgstr "تعذّر تأكيد بدء تشغيل خدمة الأدوات."
+
+#, c-format
+msgid "Unable to start the widget host in the background. Log: %s\n"
+msgstr "تعذّر بدء تشغيل خدمة الأدوات في الخلفية. السجل: %s\n"
+
+msgid "plainroot-pluginsd is running."
+msgstr "plainroot-pluginsd قيد التشغيل."
+
+msgid "plainroot-pluginsd is not running."
+msgstr "plainroot-pluginsd ليس قيد التشغيل."
+
+msgid "The widget host did not accept the stop request."
+msgstr "لم تقبل خدمة الأدوات طلب الإيقاف."
+
+msgid "plainroot-pluginsd stopped."
+msgstr "توقّف plainroot-pluginsd."
+
+msgid "The widget host did not stop in time."
+msgstr "لم تتوقّف خدمة الأدوات في الوقت المحدد."
+
+msgid "plainroot-pluginsd is already running."
+msgstr "plainroot-pluginsd قيد التشغيل بالفعل."
+
+msgid "Cannot connect to the Wayland display."
+msgstr "تعذّر الاتصال بشاشة Wayland."
+
+msgid "The Wayland display connection closed."
+msgstr "أُغلق الاتصال بشاشة Wayland."
 
 msgid "Unable to start widget"
 msgstr "تعذّر تشغيل الأداة"

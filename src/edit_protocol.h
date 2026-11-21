@@ -8,5 +8,6 @@
 #define PLAINROOT_PLUGINS_GET_EDIT_MODE "GetEditMode"
 #define PLAINROOT_PLUGINS_SET_WIDGETS_ENABLED "SetWidgetsEnabled"
 #define PLAINROOT_PLUGINS_GET_WIDGETS_ENABLED "GetWidgetsEnabled"
+#define PLAINROOT_PLUGINS_SHUTDOWN "Shutdown"
 
 #endif

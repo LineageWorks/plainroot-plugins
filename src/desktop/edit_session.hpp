@@ -25,6 +25,8 @@ class EditSession final {
   void set_enabled(bool enabled);
   bool widgets_enabled() const { return widgets_enabled_; }
   void set_widgets_enabled(bool enabled);
+  bool shutdown_requested() const { return shutdown_requested_; }
+  void request_shutdown() { shutdown_requested_ = true; }
   LayoutChanges take_changes();
 
  private:
@@ -37,6 +39,7 @@ class EditSession final {
   std::map<std::string, BoundsPercent> modified_;
   std::atomic<bool> enabled_{false};
   bool widgets_enabled_ = true;
+  bool shutdown_requested_ = false;
   std::jthread editor_;
 };
 

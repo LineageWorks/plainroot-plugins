@@ -11,8 +11,51 @@ msgstr "שעון"
 msgid "Weather data by Open-Meteo"
 msgstr "נתוני מזג אוויר מ־Open-Meteo"
 
-msgid "Usage: plainroot-plugins [--config FILE] [--check]"
-msgstr "שימוש: plainroot-plugins [--config קובץ] [--check]"
+msgid "Usage: plainroot-pluginsd --run [--headless] [--config FILE]\n       plainroot-pluginsd --status | --stop\n       plainroot-pluginsd --check [--config FILE]"
+msgstr "שימוש: plainroot-pluginsd --run [--headless] [--config קובץ]\n       plainroot-pluginsd --status | --stop\n       plainroot-pluginsd --check [--config קובץ]"
+
+msgid "Cannot connect to the session bus."
+msgstr "לא ניתן להתחבר לאפיק ההפעלה."
+
+msgid "Cannot determine whether the widget host is running."
+msgstr "לא ניתן לברר אם שירות הווידג׳טים פועל."
+
+msgid "Set XDG_RUNTIME_DIR to run the widget host in the background."
+msgstr "יש להגדיר XDG_RUNTIME_DIR כדי להפעיל את שירות הווידג׳טים ברקע."
+
+msgid "Cannot detach the widget host."
+msgstr "לא ניתן להעביר את שירות הווידג׳טים לרקע."
+
+msgid "Cannot report widget host startup."
+msgstr "לא ניתן לאשר ששירות הווידג׳טים הופעל."
+
+#, c-format
+msgid "Unable to start the widget host in the background. Log: %s\n"
+msgstr "לא ניתן להפעיל את שירות הווידג׳טים ברקע. יומן: %s\n"
+
+msgid "plainroot-pluginsd is running."
+msgstr "plainroot-pluginsd פועל."
+
+msgid "plainroot-pluginsd is not running."
+msgstr "plainroot-pluginsd אינו פועל."
+
+msgid "The widget host did not accept the stop request."
+msgstr "שירות הווידג׳טים לא קיבל את בקשת העצירה."
+
+msgid "plainroot-pluginsd stopped."
+msgstr "plainroot-pluginsd הופסק."
+
+msgid "The widget host did not stop in time."
+msgstr "שירות הווידג׳טים לא נעצר בזמן."
+
+msgid "plainroot-pluginsd is already running."
+msgstr "plainroot-pluginsd כבר פועל."
+
+msgid "Cannot connect to the Wayland display."
+msgstr "לא ניתן להתחבר לתצוגת Wayland."
+
+msgid "The Wayland display connection closed."
+msgstr "החיבור לתצוגת Wayland נסגר."
 
 msgid "Unable to start widget"
 msgstr "לא ניתן להפעיל את הווידג׳ט"
