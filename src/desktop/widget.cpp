@@ -1,6 +1,7 @@
 #include "widget.hpp"
 
 #include "localization.hpp"
+#include "placement_channel.hpp"
 #include "service.hpp"
 #include "weather.hpp"
 
@@ -12,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -19,6 +21,7 @@
 #include <ctime>
 #include <memory>
 #include <mutex>
+#include <poll.h>
 #include <stdexcept>
 #include <string_view>
 #include <thread>
@@ -181,6 +184,46 @@ struct PublishedState {
   static void destroy(void* data) { delete static_cast<PublishedState*>(data); }
 };
 
+struct PlacementUpdate {
+  plainroot_toolkit_window* window;
+  Bounds bounds;
+
+  static void display(void* data) {
+    const auto& update = *static_cast<PlacementUpdate*>(data);
+    const auto bounds = update.bounds;
+    const int32_t margins[]{bounds.y, 0, 0, bounds.x};
+    (void)plainroot_toolkit_layer_window_set_bounds_v1(update.window, bounds.width, bounds.height, margins);
+  }
+
+  static void destroy(void* data) { delete static_cast<PlacementUpdate*>(data); }
+};
+
+void watch_placement(Resources& resources, Widget widget, int fd,
+                     const plainroot_toolkit_output_v1& output, std::stop_token stop) {
+  pollfd channel{fd, POLLIN, 0};
+  auto bounds = resolve_bounds(widget, output.width_logical, output.height_logical);
+  while (!stop.stop_requested()) {
+    const auto ready = poll(&channel, 1, 100);
+    if (ready < 0 && errno != EINTR) break;
+    if (ready <= 0) continue;
+    if ((channel.revents & POLLIN) != 0) {
+      if (const auto placement = receive_placement(fd)) {
+        widget.bounds_percent = placement;
+        const auto next = resolve_bounds(widget, output.width_logical, output.height_logical);
+        if (next != bounds) {
+          auto update = std::make_unique<PlacementUpdate>(PlacementUpdate{resources.window, next});
+          if (plainroot_toolkit_application_post_v1(resources.app, PlacementUpdate::display,
+              update.get(), PlacementUpdate::destroy) == PLAINROOT_TOOLKIT_RESULT_OK) {
+            (void)update.release();
+            bounds = next;
+          }
+        }
+      }
+    }
+    if ((channel.revents & (POLLHUP | POLLERR | POLLNVAL)) != 0) break;
+  }
+}
+
 void run_updates(Resources& resources, const Widget& widget, std::stop_token stop) {
   Bindings previous;
   const auto publish = [&resources, &previous](Bindings bindings) {
@@ -256,7 +299,7 @@ void check_widget(const Widget& widget) {
   }
 }
 
-int run_widget(const Widget& widget) {
+int run_widget(const Widget& widget, int placement_fd) {
   if (widget.kind == Kind::visualizer) throw std::runtime_error("visualizer requires its overlay worker");
   Resources resources;
   build_view(widget, resources);
@@ -295,7 +338,15 @@ int run_widget(const Widget& widget) {
     throw std::runtime_error(error.data());
 
   std::jthread updates([&](std::stop_token stop) { run_updates(resources, widget, stop); });
+  std::jthread placement;
+  if (placement_fd >= 0) {
+    placement = std::jthread([&](std::stop_token stop) {
+      try { watch_placement(resources, widget, placement_fd, output, stop); }
+      catch (const std::exception& ex) { std::fprintf(stderr, "plainroot-plugins: %s\n", ex.what()); }
+    });
+  }
   const auto result = plainroot_toolkit_application_run_v1(resources.app, error.data(), error.size());
+  placement.request_stop();
   updates.request_stop();
   updates.join();
   if (result != PLAINROOT_TOOLKIT_RESULT_OK) throw std::runtime_error(error.data());

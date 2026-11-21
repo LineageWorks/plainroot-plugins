@@ -6,5 +6,7 @@
 #define PLAINROOT_PLUGINS_BUS_INTERFACE "org.plainroot.Plugins1"
 #define PLAINROOT_PLUGINS_SET_EDIT_MODE "SetEditMode"
 #define PLAINROOT_PLUGINS_GET_EDIT_MODE "GetEditMode"
+#define PLAINROOT_PLUGINS_SET_WIDGETS_ENABLED "SetWidgetsEnabled"
+#define PLAINROOT_PLUGINS_GET_WIDGETS_ENABLED "GetWidgetsEnabled"
 
 #endif

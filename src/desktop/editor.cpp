@@ -241,7 +241,7 @@ void run_editor(const std::vector<Widget>& widgets, const SavePlacement& save,
     surface.struct_size = sizeof(surface);
     surface.output_id = output.output_id;
     surface.namespace_name = "org.plainroot.Plugins.edit-mode";
-    surface.layer = PLAINROOT_TOOLKIT_LAYER_OVERLAY;
+    surface.layer = PLAINROOT_TOOLKIT_LAYER_BOTTOM;
     surface.anchors = PLAINROOT_TOOLKIT_LAYER_ANCHOR_TOP | PLAINROOT_TOOLKIT_LAYER_ANCHOR_BOTTOM |
                       PLAINROOT_TOOLKIT_LAYER_ANCHOR_LEFT | PLAINROOT_TOOLKIT_LAYER_ANCHOR_RIGHT;
     surface.exclusive_zone = -1;

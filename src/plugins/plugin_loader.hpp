@@ -97,6 +97,7 @@ class PluginRuntime final {
       const plainroot_plugin_descriptor_v1* descriptor,
       const std::map<std::string, std::string>& settings,
       const plainroot_plugin_host_v1* host, std::string* error);
+  bool reconfigure_builtin(const std::map<std::string, std::string>& settings, std::string* error);
 
   std::size_t size() const { return instances_.size(); }
   std::vector<std::string> plugin_ids() const;

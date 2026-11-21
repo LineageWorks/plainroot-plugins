@@ -1,6 +1,7 @@
 #include "audio/pipewire_capture.hpp"
 #include "audio/visualizer_process_lock.hpp"
 #include "desktop/config.hpp"
+#include "desktop/placement_channel.hpp"
 #include "desktop/service.hpp"
 #include "graphics/vulkan_renderer.hpp"
 #include "plugins/canvas_theme.hpp"
@@ -194,6 +195,19 @@ bool read_canvas_theme(plainroot_settings_client* client,
          theme->struct_size >= sizeof(*theme);
 }
 
+void set_placement_settings(const desktop::Widget& widget, const plainroot::wayland::OutputInfo& output,
+                            std::map<std::string, std::string>& settings) {
+  const bool rotated = (output.transform & 1) != 0;
+  const int scale = std::max(output.scale, 1);
+  const int width = std::max(1, (rotated ? output.height : output.width) / scale);
+  const int height = std::max(1, (rotated ? output.width : output.height) / scale);
+  const auto bounds = desktop::resolve_bounds(widget, width, height);
+  settings["width"] = std::to_string(bounds.width);
+  settings["height"] = std::to_string(bounds.height);
+  settings["x"] = std::to_string(bounds.x);
+  settings["y"] = std::to_string(bounds.y);
+}
+
 class OverlayRuntime final {
  public:
   explicit OverlayRuntime(plainroot::audio::VisualizerProcessLock& lock,
@@ -243,17 +257,8 @@ class OverlayRuntime final {
       return true;
     }
     if (preset != nullptr) {
-      const auto& info = output->second;
-      const bool rotated = (info.transform & 1) != 0;
-      const int scale = std::max(info.scale, 1);
-      const int logical_width = std::max(1, (rotated ? info.height : info.width) / scale);
-      const int logical_height = std::max(1, (rotated ? info.width : info.height) / scale);
-      const auto bounds = desktop::resolve_bounds(*preset, logical_width, logical_height);
       plugin_settings_["view"] = preset->widget_script.string();
-      plugin_settings_["width"] = std::to_string(bounds.width);
-      plugin_settings_["height"] = std::to_string(bounds.height);
-      plugin_settings_["x"] = std::to_string(bounds.x);
-      plugin_settings_["y"] = std::to_string(bounds.y);
+      set_placement_settings(*preset, output->second, plugin_settings_);
     }
 
     plainroot_plugin_canvas_theme_v1 theme{};
@@ -316,6 +321,18 @@ class OverlayRuntime final {
       if (error != nullptr) *error = "Wayland event dispatch failed";
       return false;
     }
+    return true;
+  }
+
+  bool update_placement(const desktop::Widget& widget, std::string* error) {
+    if (!plugin_runtime_) return true;
+    const auto output = std::find_if(outputs_.outputs().begin(), outputs_.outputs().end(),
+        [this](const auto& entry) { return entry.second.name == target_output_ && entry.second.ready; });
+    if (output == outputs_.outputs().end()) return true;
+    auto settings = plugin_settings_;
+    set_placement_settings(widget, output->second, settings);
+    if (!plugin_runtime_->reconfigure_builtin(settings, error)) return false;
+    plugin_settings_ = std::move(settings);
     return true;
   }
 
@@ -400,6 +417,7 @@ class OverlayRuntime final {
 
 int main(int argc, char** argv) {
   bool debug = false;
+  int placement_fd = -1;
   std::string config_path, widget_id;
   for (int index = 1; index < argc; ++index) {
     if (std::strcmp(argv[index], "--debug") == 0) {
@@ -408,6 +426,8 @@ int main(int argc, char** argv) {
       config_path = argv[++index];
     } else if (std::strcmp(argv[index], "--worker") == 0 && index + 1 < argc) {
       widget_id = argv[++index];
+    } else if (std::strcmp(argv[index], desktop::worker_placement_flag) == 0) {
+      placement_fd = desktop::worker_placement_fd;
     } else if (std::strcmp(argv[index], "--help") == 0) {
       std::puts("Usage: plainroot-audio-visualizer-overlay [--debug]");
       return 0;
@@ -491,6 +511,14 @@ int main(int argc, char** argv) {
     (void)g_main_context_iteration(nullptr, FALSE);
     if (settings_client) plainroot_settings_client_dispatch_v1(settings_client.get());
     const auto now = std::chrono::steady_clock::now();
+    if (preset) {
+      if (const auto placement = desktop::receive_placement(placement_fd)) {
+        preset->bounds_percent = placement;
+        std::string error;
+        if (runtime && !runtime->update_placement(*preset, &error))
+          std::fprintf(stderr, "plainroot-audio-visualizer-overlay: unable to update placement: %s\n", error.c_str());
+      }
+    }
     if (notifications.visualizer_changed || notifications.selection_changed) {
       notifications.visualizer_changed = false;
       notifications.selection_changed = false;

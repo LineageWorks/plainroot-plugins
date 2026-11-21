@@ -372,6 +372,14 @@ std::unique_ptr<PluginRuntime> PluginRuntime::prepare_builtin(
   return runtime;
 }
 
+bool PluginRuntime::reconfigure_builtin(const std::map<std::string, std::string>& settings,
+                                        std::string* error) {
+  if (instances_.size() != 1 || settings_by_plugin_.size() != 1 ||
+      !instances_.front()->configure(settings, error)) return false;
+  settings_by_plugin_.begin()->second = settings;
+  return true;
+}
+
 std::vector<std::string> PluginRuntime::plugin_ids() const {
   std::vector<std::string> result;
   result.reserve(registry_.modules().size());

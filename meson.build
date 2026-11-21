@@ -1,7 +1,7 @@
 project(
   'plainroot-plugins',
   ['c', 'cpp'],
-  version: '0.1.0',
+  version: '0.1.1',
   license: 'GPL-3.0-or-later',
   license_files: ['LICENSE'],
   meson_version: '>= 1.3.0',
@@ -29,7 +29,7 @@ core_dep = dependency('plainroot-core', version: '>= 0.3.0')
 ui_dep = dependency('plainroot-ui', version: '>= 0.28.0')
 config_dep = dependency('plainroot-config', version: '>= 0.2.0')
 i18n_dep = dependency('plainroot-i18n', version: '>= 0.1.0')
-toolkit_dep = dependency('plainroot-toolkit', version: '>= 0.22.2')
+toolkit_dep = dependency('plainroot-toolkit', version: '>= 0.22.3')
 toolkit_lua_dep = dependency('plainroot-toolkit-lua')
 net_dep = dependency('plainroot-net')
 lua_dep = dependency('lua', version: ['>= 5.4', '< 5.5'])

@@ -37,6 +37,11 @@ placement or settings manually. `--config FILE` selects a different file and `--
 validates it without connecting to Wayland or requesting a forecast. Restart
 the host after editing its configuration.
 
+With the widget host running, use `plainroot-ctl widgets on`, `off`, or
+`status` to control widget visibility for this session. Turning widgets off
+also closes edit mode. Your saved layout is used again when widgets are
+turned on.
+
 ## Edit widget placement
 
 With the widget host running in the same session:
@@ -51,6 +56,8 @@ Use `just run-ctl widgets edit on` from the workspace. Drag inside a widget
 to move it or drag its lower-right handle to resize it. After clicking the
 editor, Tab and Shift+Tab select widgets, the arrow keys move them, and
 Shift+arrow resizes. Escape cancels an active drag or exits edit mode.
+Open application windows stay above the editor. Work in the exposed desktop
+area to move or resize a widget.
 
 Each completed edit saves automatically. The packaged preset creates a user
 configuration on the first edit. With `--config FILE`, the host updates that

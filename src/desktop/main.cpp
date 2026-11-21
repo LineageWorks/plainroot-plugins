@@ -1,6 +1,7 @@
 #include "config.hpp"
 #include "edit_session.hpp"
 #include "localization.hpp"
+#include "placement_channel.hpp"
 #include "service.hpp"
 #include "widget.hpp"
 
@@ -22,6 +23,7 @@
 #include <string_view>
 #include <sys/wait.h>
 #include <thread>
+#include <utility>
 #include <vector>
 
 extern char** environ;
@@ -62,26 +64,63 @@ struct Child {
   pid_t pid = 0;
   Clock::time_point retry{};
   bool restarting = false;
+  int placement = -1;
+  std::optional<BoundsPercent> pending_bounds{};
 };
 
-void start(Child& child, const std::string& config, const std::string& mode) {
+void close_placement(Child& child) {
+  if (child.placement >= 0) close(std::exchange(child.placement, -1));
+  child.pending_bounds.reset();
+}
+
+int spawn(Child& child, const std::string& config) {
+  int channel[2];
+  if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, channel) < 0)
+    return errno;
   char* args[]{child.executable.data(), const_cast<char*>("--config"),
-               const_cast<char*>(config.c_str()), const_cast<char*>(mode.c_str()),
-               child.id.data(), nullptr};
+               const_cast<char*>(config.c_str()), const_cast<char*>("--worker"),
+               child.id.data(), const_cast<char*>(worker_placement_flag), nullptr};
+  posix_spawn_file_actions_t actions;
+  int error = posix_spawn_file_actions_init(&actions);
   pid_t pid{};
-  const int error = posix_spawn(&pid, child.executable.c_str(), nullptr, nullptr, args, environ);
+  if (error == 0) {
+    error = posix_spawn_file_actions_adddup2(&actions, channel[1], worker_placement_fd);
+    if (error == 0)
+      error = posix_spawn(&pid, child.executable.c_str(), &actions, nullptr, args, environ);
+    posix_spawn_file_actions_destroy(&actions);
+  }
+  close(channel[1]);
   if (error == 0) {
     child.pid = pid;
-  } else {
+    child.placement = channel[0];
+  } else close(channel[0]);
+  return error;
+}
+
+void start(Child& child, const std::string& config) {
+  if (const int error = spawn(child, config); error != 0) {
     std::fprintf(stderr, "plainroot-plugins: %s: %s (%d)\n", child.id.c_str(),
                  tr("Unable to start widget"), error);
     child.retry = Clock::now() + 3s;
   }
 }
 
+void publish_placement(Child& child, const LayoutChanges& changes) {
+  if (child.placement < 0) return;
+  if (const auto update = changes.widgets.find(child.id); update != changes.widgets.end())
+    child.pending_bounds = update->second;
+  if (!child.pending_bounds) return;
+  const auto sent = send(child.placement, &*child.pending_bounds, sizeof(BoundsPercent), MSG_NOSIGNAL);
+  if (sent >= 0 || (errno != EINTR && errno != EAGAIN)) child.pending_bounds.reset();
+}
+
 void stop_children(std::vector<Child>& children) {
-  for (const auto& child : children)
+  for (auto& child : children) {
     if (child.pid > 0) (void)kill(child.pid, SIGTERM);
+    close_placement(child);
+    child.retry = {};
+    child.restarting = false;
+  }
   const auto deadline = Clock::now() + 3s;
   while (Clock::now() < deadline) {
     bool live = false;
@@ -94,10 +133,11 @@ void stop_children(std::vector<Child>& children) {
     if (!live) return;
     std::this_thread::sleep_for(50ms);
   }
-  for (const auto& child : children) {
+  for (auto& child : children) {
     if (child.pid <= 0) continue;
     (void)kill(child.pid, SIGKILL);
     while (waitpid(child.pid, nullptr, 0) < 0 && errno == EINTR) {}
+    child.pid = 0;
   }
 }
 
@@ -137,7 +177,7 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
   std::unique_ptr<plainroot_wayland_display, decltype(&plainroot_wayland_display_destroy)>
       outputs(monitor, plainroot_wayland_display_destroy);
   (void)outputs_changed(outputs.get());
-  const std::string worker_option{"--worker"};
+  bool widgets_running = true;
   while (!stopping) {
     for (int i = 0; bus && i < 16; ++i) {
       const int status = sd_bus_process(bus.get(), nullptr);
@@ -147,16 +187,19 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
       }
       if (status <= 0) break;
     }
+    if (!edit.widgets_enabled()) {
+      if (widgets_running) stop_children(children);
+      widgets_running = false;
+      std::this_thread::sleep_for(100ms);
+      continue;
+    }
+    widgets_running = true;
     const auto changes = edit.take_changes();
     const auto active_config = changes.config.string();
     const bool reflow = outputs_changed(outputs.get());
-    if (reflow && edit.enabled()) {
-      edit.set_enabled(false);
-      try { edit.set_enabled(true); }
-      catch (const std::exception& error) { std::fprintf(stderr, "plainroot-plugins: %s\n", error.what()); }
-    }
+    if (reflow && edit.enabled()) edit.set_enabled(false);
     for (auto& child : children) {
-      if (reflow || changes.widgets.contains(child.id)) {
+      if (reflow) {
         child.retry = Clock::now();
         if (child.pid > 0 && !child.restarting) {
           child.restarting = true;
@@ -167,12 +210,15 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
         const auto status = waitpid(child.pid, nullptr, WNOHANG);
         if (status == child.pid || (status < 0 && errno == ECHILD)) {
           child.pid = 0;
+          close_placement(child);
           if (!child.restarting) child.retry = Clock::now() + 3s;
           child.restarting = false;
         }
       }
-      if (child.pid == 0 && !stopping && Clock::now() >= child.retry)
-        start(child, active_config, worker_option);
+      if (child.pid == 0 && !stopping && Clock::now() >= child.retry) {
+        if (edit.enabled()) edit.set_enabled(false);
+        start(child, active_config);
+      } else if (!child.restarting) publish_placement(child, changes);
     }
     std::this_thread::sleep_for(100ms);
   }
@@ -188,12 +234,14 @@ int main(int argc, char** argv) {
     bool validate = false;
     std::filesystem::path config;
     std::string worker;
+    int placement = -1;
     for (int i = 1; i < argc; ++i) {
       const std::string_view argument(argv[i]);
       if (argument == "--help") { std::puts(usage()); return 0; }
       if (argument == "--config" && i + 1 < argc) config = argv[++i];
       else if (argument == "--worker" && i + 1 < argc) worker = argv[++i];
       else if (argument == "--check") validate = true;
+      else if (argument == worker_placement_flag) placement = worker_placement_fd;
       else { std::fprintf(stderr, "%s\n", usage()); return 2; }
     }
     const bool use_default = config.empty();
@@ -220,7 +268,7 @@ int main(int argc, char** argv) {
       }
       return 0;
     }
-    if (!worker.empty()) return run_widget(find_widget(widgets, worker));
+    if (!worker.empty()) return run_widget(find_widget(widgets, worker), placement);
     return supervise(widgets, config, use_default ? user_config() : config);
   } catch (const std::exception& error) {
     std::fprintf(stderr, "plainroot-plugins: %s\n", error.what());

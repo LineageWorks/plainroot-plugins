@@ -6,7 +6,9 @@
 #include <errno.h>
 #include <stddef.h>
 
-static plainroot_plugins_edit_result_v1 call_edit_mode(int *enabled, int set) {
+static plainroot_plugins_edit_result_v1 call_switch(const char *method, int *enabled, int set) {
+  if (!enabled) return PLAINROOT_PLUGINS_EDIT_FAILED;
+  if (!set) *enabled = 0;
   sd_bus *bus = NULL;
   sd_bus_message *reply = NULL;
   sd_bus_error error = SD_BUS_ERROR_NULL;
@@ -14,7 +16,7 @@ static plainroot_plugins_edit_result_v1 call_edit_mode(int *enabled, int set) {
   sd_bus_set_method_call_timeout(bus, 5000000);
   int result = sd_bus_call_method(bus, PLAINROOT_PLUGINS_BUS_NAME,
       PLAINROOT_PLUGINS_BUS_PATH, PLAINROOT_PLUGINS_BUS_INTERFACE,
-      set ? PLAINROOT_PLUGINS_SET_EDIT_MODE : PLAINROOT_PLUGINS_GET_EDIT_MODE,
+      method,
       &error, &reply, set ? "b" : "", set && *enabled);
   plainroot_plugins_edit_result_v1 status = PLAINROOT_PLUGINS_EDIT_FAILED;
   if (result >= 0 && (set || sd_bus_message_read(reply, "b", enabled) > 0))
@@ -29,11 +31,17 @@ static plainroot_plugins_edit_result_v1 call_edit_mode(int *enabled, int set) {
 }
 
 plainroot_plugins_edit_result_v1 plainroot_plugins_set_edit_mode_v1(int enabled) {
-  return call_edit_mode(&enabled, 1);
+  return call_switch(PLAINROOT_PLUGINS_SET_EDIT_MODE, &enabled, 1);
 }
 
 plainroot_plugins_edit_result_v1 plainroot_plugins_get_edit_mode_v1(int *enabled) {
-  if (!enabled) return PLAINROOT_PLUGINS_EDIT_FAILED;
-  *enabled = 0;
-  return call_edit_mode(enabled, 0);
+  return call_switch(PLAINROOT_PLUGINS_GET_EDIT_MODE, enabled, 0);
+}
+
+plainroot_plugins_edit_result_v1 plainroot_plugins_set_widgets_enabled_v1(int enabled) {
+  return call_switch(PLAINROOT_PLUGINS_SET_WIDGETS_ENABLED, &enabled, 1);
+}
+
+plainroot_plugins_edit_result_v1 plainroot_plugins_get_widgets_enabled_v1(int *enabled) {
+  return call_switch(PLAINROOT_PLUGINS_GET_WIDGETS_ENABLED, enabled, 0);
 }

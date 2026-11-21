@@ -29,6 +29,7 @@ void EditSession::set_enabled(bool enabled) {
     editor_.join();
   }
   if (!enabled) return;
+  if (!widgets_enabled_) throw std::runtime_error("desktop widgets are disabled");
   if (destination_.empty()) throw std::runtime_error("no user configuration directory is available");
   if (read_layout(config_) != revision_ || (config_ != destination_ && std::filesystem::exists(destination_)))
     throw std::runtime_error("desktop configuration changed; restart the widget host to load it");
@@ -51,6 +52,11 @@ void EditSession::set_enabled(bool enabled) {
   ready.get();
 }
 
+void EditSession::set_widgets_enabled(bool enabled) {
+  if (!enabled) set_enabled(false);
+  widgets_enabled_ = enabled;
+}
+
 void EditSession::save(const std::string& id, BoundsPercent bounds) {
   std::lock_guard lock(mutex_);
   auto widget = std::find_if(widgets_.begin(), widgets_.end(), [&](const auto& item) { return item.id == id; });
@@ -58,7 +64,7 @@ void EditSession::save(const std::string& id, BoundsPercent bounds) {
   save_bounds(config_, destination_, revision_, id, bounds);
   config_ = destination_;
   widget->bounds_percent = bounds;
-  modified_.insert(id);
+  modified_.insert_or_assign(id, bounds);
 }
 
 LayoutChanges EditSession::take_changes() {
@@ -67,16 +73,18 @@ LayoutChanges EditSession::take_changes() {
 }
 
 namespace {
-int get_mode(sd_bus_message* message, void* data, sd_bus_error*) {
-  return sd_bus_reply_method_return(message, "b", static_cast<EditSession*>(data)->enabled());
+template <auto Get>
+int get_switch(sd_bus_message* message, void* data, sd_bus_error*) {
+  return sd_bus_reply_method_return(message, "b", (static_cast<EditSession*>(data)->*Get)());
 }
 
-int set_mode(sd_bus_message* message, void* data, sd_bus_error* error) {
+template <auto Set>
+int set_switch(sd_bus_message* message, void* data, sd_bus_error* error) {
   int enabled = 0;
   const int result = sd_bus_message_read(message, "b", &enabled);
   if (result <= 0) return result < 0 ? result : -EINVAL;
   try {
-    static_cast<EditSession*>(data)->set_enabled(enabled);
+    (static_cast<EditSession*>(data)->*Set)(enabled);
   } catch (const std::exception& ex) {
     std::fprintf(stderr, "plainroot-plugins: %s\n", ex.what());
     return sd_bus_error_setf(error, SD_BUS_ERROR_FAILED, "%s", ex.what());
@@ -86,8 +94,10 @@ int set_mode(sd_bus_message* message, void* data, sd_bus_error* error) {
 
 const sd_bus_vtable vtable[]{
     SD_BUS_VTABLE_START(0),
-    SD_BUS_METHOD(PLAINROOT_PLUGINS_GET_EDIT_MODE, "", "b", get_mode, SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD(PLAINROOT_PLUGINS_SET_EDIT_MODE, "b", "", set_mode, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD(PLAINROOT_PLUGINS_GET_EDIT_MODE, "", "b", get_switch<&EditSession::enabled>, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD(PLAINROOT_PLUGINS_SET_EDIT_MODE, "b", "", set_switch<&EditSession::set_enabled>, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD(PLAINROOT_PLUGINS_GET_WIDGETS_ENABLED, "", "b", get_switch<&EditSession::widgets_enabled>, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD(PLAINROOT_PLUGINS_SET_WIDGETS_ENABLED, "b", "", set_switch<&EditSession::set_widgets_enabled>, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_VTABLE_END,
 };
 }

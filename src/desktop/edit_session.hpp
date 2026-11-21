@@ -3,8 +3,8 @@
 #include "config.hpp"
 
 #include <atomic>
+#include <map>
 #include <mutex>
-#include <set>
 #include <thread>
 
 struct sd_bus;
@@ -13,7 +13,7 @@ namespace plainroot::plugins::desktop {
 
 struct LayoutChanges {
   std::filesystem::path config;
-  std::set<std::string> widgets;
+  std::map<std::string, BoundsPercent> widgets;
 };
 
 class EditSession final {
@@ -23,6 +23,8 @@ class EditSession final {
   ~EditSession();
   bool enabled() const { return enabled_.load(); }
   void set_enabled(bool enabled);
+  bool widgets_enabled() const { return widgets_enabled_; }
+  void set_widgets_enabled(bool enabled);
   LayoutChanges take_changes();
 
  private:
@@ -32,8 +34,9 @@ class EditSession final {
   std::filesystem::path config_, destination_;
   std::string revision_;
   std::vector<Widget> widgets_;
-  std::set<std::string> modified_;
+  std::map<std::string, BoundsPercent> modified_;
   std::atomic<bool> enabled_{false};
+  bool widgets_enabled_ = true;
   std::jthread editor_;
 };
 

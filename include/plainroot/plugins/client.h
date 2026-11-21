@@ -25,6 +25,14 @@ plainroot_plugins_set_edit_mode_v1(int enabled);
 PLAINROOT_PLUGINS_API plainroot_plugins_edit_result_v1
 plainroot_plugins_get_edit_mode_v1(int *enabled);
 
+/* Toggle all configured widgets in the running session. Layout and settings
+ * persist. Disabling widgets also exits edit mode. */
+PLAINROOT_PLUGINS_API plainroot_plugins_edit_result_v1
+plainroot_plugins_set_widgets_enabled_v1(int enabled);
+
+PLAINROOT_PLUGINS_API plainroot_plugins_edit_result_v1
+plainroot_plugins_get_widgets_enabled_v1(int *enabled);
+
 #ifdef __cplusplus
 }
 #endif
