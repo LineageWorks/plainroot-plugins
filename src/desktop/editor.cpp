@@ -206,7 +206,8 @@ void escape(void* data, plainroot_toolkit_application* app, plainroot_toolkit_wi
 }
 }
 
-void run_editor(const std::vector<Widget>& widgets, const SavePlacement& save,
+void run_editor(const std::vector<Widget>& widgets, const std::string& selected,
+                const SavePlacement& save,
                 const std::function<void()>& ready, std::stop_token stop) {
   std::array<char, 512> error{};
   std::vector<std::unique_ptr<Layer>> layers;
@@ -226,6 +227,9 @@ void run_editor(const std::vector<Widget>& widgets, const SavePlacement& save,
     for (const auto& widget : widgets)
       if (output_for(app.get(), widget).output_id == output.output_id) layer->widgets.push_back(widget);
     if (layer->widgets.empty()) continue;
+    const auto initial = std::find_if(layer->widgets.begin(), layer->widgets.end(),
+                                     [&](const auto& widget) { return widget.id == selected; });
+    if (initial != layer->widgets.end()) layer->selected = initial - layer->widgets.begin();
     layer->save = &save;
     layer->context.reset(create_widget_ui_context());
     auto* root = plainroot_ui_box_create_v1(layer->context.get(), PLAINROOT_UI_AXIS_VERTICAL, 0.0F, 1.0F);

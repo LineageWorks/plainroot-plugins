@@ -1,7 +1,7 @@
 project(
   'plainroot-plugins',
   ['c', 'cpp'],
-  version: '0.1.1',
+  version: '0.1.2',
   license: 'GPL-3.0-or-later',
   license_files: ['LICENSE'],
   meson_version: '>= 1.3.0',
@@ -54,6 +54,7 @@ plugin_data_dir = get_option('datadir') / 'plainroot-plugins'
 desktop_support = static_library(
   'plainroot-plugin-desktop-support',
   ['src/desktop/config.cpp', 'src/desktop/service.cpp'],
+  include_directories: include_directories('include'),
   cpp_args: [
     '-DPLAINROOT_PLUGIN_INSTALL_DIR="' + (get_option('prefix') / plugin_data_dir) + '"',
     '-DPLAINROOT_PLUGIN_DATA_DIR="' + plugin_data_dir + '"',
@@ -63,6 +64,7 @@ desktop_support = static_library(
 )
 desktop_dep = declare_dependency(
   link_with: desktop_support,
+  include_directories: include_directories('include'),
   dependencies: [config_dep, core_dep, json_dep, lua_dep],
 )
 

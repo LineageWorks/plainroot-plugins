@@ -373,6 +373,7 @@ class OverlayRuntime final {
         *error = "unable to schedule or present an overlay frame";
       return false;
     }
+    presented_ = true;
     return true;
   }
 
@@ -396,6 +397,7 @@ class OverlayRuntime final {
   }
 
   bool waiting_for_output() const { return waiting_for_output_; }
+  bool presented() const { return presented_; }
 
  private:
   plainroot::wayland::OutputManager outputs_;
@@ -410,6 +412,7 @@ class OverlayRuntime final {
   std::chrono::steady_clock::time_point next_capture_retry_{};
   bool capture_started_ = false;
   bool waiting_for_output_ = false;
+  bool presented_ = false;
   bool debug_ = false;
 };
 
@@ -496,6 +499,7 @@ int main(int argc, char** argv) {
   bool refresh_preferences = true;
   bool retry_lock = false;
   bool active_logged = false;
+  bool surface_reported = false;
   auto next_settings_retry = std::chrono::steady_clock::now();
   auto next_runtime_retry = std::chrono::steady_clock::now();
   auto next_lock_retry = std::chrono::steady_clock::now();
@@ -609,6 +613,11 @@ int main(int argc, char** argv) {
                          ? preferences.default_output.c_str()
                          : preferences.output_name.c_str());
       }
+    }
+
+    if (placement_fd >= 0 && !surface_reported && runtime != nullptr && runtime->presented()) {
+      desktop::report_widget_surface_ready(placement_fd);
+      surface_reported = true;
     }
 
     if (runtime != nullptr) {

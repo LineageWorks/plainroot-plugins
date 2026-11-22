@@ -7,6 +7,7 @@
 #include <systemd/sd-bus.h>
 
 #include <algorithm>
+#include <bit>
 #include <cerrno>
 #include <cstdio>
 #include <future>
@@ -17,9 +18,10 @@
 namespace plainroot::plugins::desktop {
 
 EditSession::EditSession(std::filesystem::path config, std::filesystem::path destination,
-                         std::vector<Widget> widgets)
+                         std::vector<Widget> widgets, OutputBounds output_bounds)
     : config_(std::move(config)), destination_(std::move(destination)),
-      revision_(read_layout(config_)), widgets_(std::move(widgets)) {}
+      revision_(read_layout(config_)), widgets_(std::move(widgets)),
+      output_bounds_(std::move(output_bounds)), widget_types_(available_widget_types()) {}
 
 EditSession::~EditSession() = default;
 
@@ -34,12 +36,17 @@ void EditSession::set_enabled(bool enabled) {
   if (destination_.empty()) throw std::runtime_error("no user configuration directory is available");
   if (read_layout(config_) != revision_ || (config_ != destination_ && std::filesystem::exists(destination_)))
     throw std::runtime_error("desktop configuration changed; restart the widget host to load it");
+  selected_.clear();
+  start_editor(widgets_);
+}
+
+void EditSession::start_editor(const std::vector<Widget>& widgets, const std::string& selected) {
   std::promise<void> startup;
   auto ready = startup.get_future();
-  editor_ = std::jthread([this, snapshot = widgets_, startup = std::move(startup)](std::stop_token stop) mutable {
+  editor_ = std::jthread([this, snapshot = widgets, selected, startup = std::move(startup)](std::stop_token stop) mutable {
     bool started = false;
     try {
-      run_editor(snapshot, [this](const auto& id, auto bounds) { save(id, bounds); }, [&] {
+      run_editor(snapshot, selected, [this](const auto& id, auto bounds) { save(id, bounds); }, [&] {
         started = true;
         enabled_ = true;
         startup.set_value();
@@ -51,6 +58,46 @@ void EditSession::set_enabled(bool enabled) {
     enabled_ = false;
   });
   ready.get();
+}
+
+void EditSession::place_widget(uint32_t type, const std::string& output) {
+  if (!std::has_single_bit(type) || (widget_types_ & type) == 0)
+    throw std::runtime_error("the requested widget is unavailable");
+  const auto bounds = output_bounds_(output);
+  if (bounds.width <= 0 || bounds.height <= 0)
+    throw std::runtime_error("the requested output is unavailable");
+  const bool was_editing = enabled();
+  set_enabled(false);
+  try {
+    std::lock_guard lock(mutex_);
+    auto next = prepare_widget(revision_, type, output, bounds.width, bounds.height);
+    const auto& placed = find_widget(next.widgets, next.id);
+    auto saved_path = destination_;
+    auto pending = placed_;
+    pending.insert_or_assign(placed.id, placed);
+    // Keep editor saves blocked until the new layout has been committed.
+    start_editor(next.widgets, next.id);
+    save_layout(config_, destination_, revision_, std::move(next.layout));
+    config_.swap(saved_path);
+    widgets_.swap(next.widgets);
+    modified_.erase(placed.id);
+    placed_.swap(pending);
+    selected_.swap(next.id);
+    widgets_enabled_ = true;
+  } catch (...) {
+    set_enabled(false);
+    if (was_editing) {
+      try { start_editor(widgets_, selected_); }
+      catch (const std::exception& ex) { std::fprintf(stderr, "plainroot-pluginsd: %s\n", ex.what()); }
+    }
+    throw;
+  }
+}
+
+void EditSession::restack_editor() {
+  if (!enabled()) return;
+  set_enabled(false);
+  start_editor(widgets_, selected_);
 }
 
 void EditSession::set_widgets_enabled(bool enabled) {
@@ -70,7 +117,7 @@ void EditSession::save(const std::string& id, BoundsPercent bounds) {
 
 LayoutChanges EditSession::take_changes() {
   std::lock_guard lock(mutex_);
-  return {config_, std::exchange(modified_, {})};
+  return {config_, std::exchange(modified_, {}), std::exchange(placed_, {})};
 }
 
 namespace {
@@ -99,12 +146,32 @@ int set_switch(sd_bus_message* message, void* data, sd_bus_error* error) {
   return sd_bus_reply_method_return(message, "");
 }
 
+int get_widget_types(sd_bus_message* message, void* data, sd_bus_error*) {
+  return sd_bus_reply_method_return(message, "u", static_cast<EditSession*>(data)->widget_types());
+}
+
+int add_widget(sd_bus_message* message, void* data, sd_bus_error* error) {
+  uint32_t type = 0;
+  const char* output = nullptr;
+  const int status = sd_bus_message_read(message, "us", &type, &output);
+  if (status <= 0) return status < 0 ? status : -EINVAL;
+  try {
+    static_cast<EditSession*>(data)->place_widget(type, output);
+  } catch (const std::exception& ex) {
+    std::fprintf(stderr, "plainroot-pluginsd: %s\n", ex.what());
+    return sd_bus_error_setf(error, SD_BUS_ERROR_FAILED, "%s", ex.what());
+  }
+  return sd_bus_reply_method_return(message, "");
+}
+
 const sd_bus_vtable vtable[]{
     SD_BUS_VTABLE_START(0),
     SD_BUS_METHOD(PLAINROOT_PLUGINS_GET_EDIT_MODE, "", "b", get_switch<&EditSession::enabled>, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD(PLAINROOT_PLUGINS_SET_EDIT_MODE, "b", "", set_switch<&EditSession::set_enabled>, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD(PLAINROOT_PLUGINS_GET_WIDGETS_ENABLED, "", "b", get_switch<&EditSession::widgets_enabled>, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD(PLAINROOT_PLUGINS_SET_WIDGETS_ENABLED, "b", "", set_switch<&EditSession::set_widgets_enabled>, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD(PLAINROOT_PLUGINS_GET_WIDGET_TYPES, "", "u", get_widget_types, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD(PLAINROOT_PLUGINS_ADD_WIDGET, "us", "", add_widget, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD(PLAINROOT_PLUGINS_SHUTDOWN, "", "", shutdown, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_VTABLE_END,
 };

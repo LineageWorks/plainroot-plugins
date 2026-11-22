@@ -10,6 +10,7 @@
 #include <plainroot/wayland/wayland.h>
 #include <systemd/sd-bus.h>
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <chrono>
@@ -64,6 +65,7 @@ void check(const Widget& widget) {
 struct Child {
   std::string executable;
   std::string id;
+  std::string output;
   pid_t pid = 0;
   Clock::time_point retry{};
   bool restarting = false;
@@ -156,6 +158,16 @@ std::optional<bool> outputs_changed(plainroot_wayland_display* display) {
   return changed;
 }
 
+Bounds output_bounds(plainroot_wayland_display* display, const std::string& name) {
+  for (size_t i = 0; i < plainroot_wayland_display_output_count(display); ++i) {
+    plainroot_wayland_output_v1 output{};
+    output.struct_size = sizeof(output);
+    if (plainroot_wayland_display_get_output(display, i, &output) && name == output.name)
+      return {0, 0, static_cast<int>(output.width_logical), static_cast<int>(output.height_logical)};
+  }
+  return {};
+}
+
 int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& config,
               const std::filesystem::path& destination, const Ready& ready = {}) {
   struct sigaction handler{};
@@ -169,11 +181,8 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
   std::vector<Child> children;
   children.reserve(widgets.size());
   for (const auto& widget : widgets)
-    children.push_back({(widget.kind == Kind::visualizer ? overlay : executable).string(), widget.id});
+    children.push_back({(widget.kind == Kind::visualizer ? overlay : executable).string(), widget.id, widget.output});
 
-  EditSession edit(config, destination, widgets);
-  std::unique_ptr<sd_bus, decltype(&sd_bus_unref)> bus(register_edit_session(edit), sd_bus_unref);
-  if (ready && !bus) throw std::runtime_error(tr("Cannot connect to the session bus."));
   plainroot_wayland_display_options_v1 output_options{};
   output_options.struct_size = sizeof(output_options);
   plainroot_wayland_display* monitor = nullptr;
@@ -183,10 +192,22 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
       outputs(monitor, plainroot_wayland_display_destroy);
   if (!outputs_changed(outputs.get()).has_value())
     throw std::runtime_error(tr("Cannot connect to the Wayland display."));
+  EditSession edit(config, destination, widgets, [&](const auto& name) {
+    return output_bounds(outputs.get(), name);
+  });
+  std::unique_ptr<sd_bus, decltype(&sd_bus_unref)> bus(register_edit_session(edit), sd_bus_unref);
+  if (ready && !bus) throw std::runtime_error(tr("Cannot connect to the session bus."));
   if (ready) ready();
   bool widgets_running = true;
   int result = 0;
   while (!stopping) {
+    const auto reflow = outputs_changed(outputs.get());
+    if (!reflow.has_value()) {
+      std::fprintf(stderr, "plainroot-pluginsd: %s\n", tr("The Wayland display connection closed."));
+      result = 1;
+      break;
+    }
+    if (*reflow && edit.enabled()) edit.set_enabled(false);
     for (int i = 0; bus && i < 16; ++i) {
       const int status = sd_bus_process(bus.get(), nullptr);
       if (status < 0) {
@@ -201,11 +222,24 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
       result = 1;
       break;
     }
-    const auto reflow = outputs_changed(outputs.get());
-    if (!reflow.has_value()) {
-      std::fprintf(stderr, "plainroot-pluginsd: %s\n", tr("The Wayland display connection closed."));
-      result = 1;
-      break;
+    auto changes = edit.take_changes();
+    for (const auto& [id, widget] : changes.placed) {
+      auto child = std::find_if(children.begin(), children.end(),
+                                [&](const auto& item) { return item.id == id; });
+      if (child == children.end()) {
+        children.push_back({(widget.kind == Kind::visualizer ? overlay : executable).string(),
+                            widget.id, widget.output});
+      } else {
+        changes.widgets.try_emplace(widget.id, *widget.bounds_percent);
+        if (child->output != widget.output) {
+          child->output = widget.output;
+          child->retry = Clock::now();
+          if (child->pid > 0 && !child->restarting) {
+            child->restarting = true;
+            (void)kill(child->pid, SIGTERM);
+          }
+        }
+      }
     }
     if (!edit.widgets_enabled()) {
       if (widgets_running) stop_children(children);
@@ -214,9 +248,8 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
       continue;
     }
     widgets_running = true;
-    const auto changes = edit.take_changes();
     const auto active_config = changes.config.string();
-    if (*reflow && edit.enabled()) edit.set_enabled(false);
+    bool new_surface = false;
     for (auto& child : children) {
       if (*reflow) {
         child.retry = Clock::now();
@@ -226,6 +259,7 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
         }
       }
       if (child.pid > 0) {
+        new_surface |= widget_surface_became_ready(child.placement);
         const auto status = waitpid(child.pid, nullptr, WNOHANG);
         if (status == child.pid || (status < 0 && errno == ECHILD)) {
           child.pid = 0;
@@ -235,9 +269,12 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
         }
       }
       if (child.pid == 0 && !stopping && Clock::now() >= child.retry) {
-        if (edit.enabled()) edit.set_enabled(false);
         start(child, active_config);
       } else if (!child.restarting) publish_placement(child, changes);
+    }
+    if (new_surface) {
+      try { edit.restack_editor(); }
+      catch (const std::exception& ex) { std::fprintf(stderr, "plainroot-pluginsd: %s\n", ex.what()); }
     }
     std::this_thread::sleep_for(100ms);
   }

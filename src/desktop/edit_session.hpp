@@ -3,6 +3,7 @@
 #include "config.hpp"
 
 #include <atomic>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -14,12 +15,15 @@ namespace plainroot::plugins::desktop {
 struct LayoutChanges {
   std::filesystem::path config;
   std::map<std::string, BoundsPercent> widgets;
+  std::map<std::string, Widget> placed;
 };
 
 class EditSession final {
  public:
+  using OutputBounds = std::function<Bounds(const std::string&)>;
+
   EditSession(std::filesystem::path config, std::filesystem::path destination,
-              std::vector<Widget> widgets);
+              std::vector<Widget> widgets, OutputBounds output_bounds);
   ~EditSession();
   bool enabled() const { return enabled_.load(); }
   void set_enabled(bool enabled);
@@ -28,14 +32,22 @@ class EditSession final {
   bool shutdown_requested() const { return shutdown_requested_; }
   void request_shutdown() { shutdown_requested_ = true; }
   LayoutChanges take_changes();
+  uint32_t widget_types() const { return widget_types_; }
+  void place_widget(uint32_t type, const std::string& output);
+  void restack_editor();
 
  private:
+  void start_editor(const std::vector<Widget>& widgets, const std::string& selected = {});
   void save(const std::string& id, BoundsPercent bounds);
 
   std::mutex mutex_;
   std::filesystem::path config_, destination_;
   std::string revision_;
   std::vector<Widget> widgets_;
+  std::string selected_;
+  OutputBounds output_bounds_;
+  const uint32_t widget_types_;
+  std::map<std::string, Widget> placed_;
   std::map<std::string, BoundsPercent> modified_;
   std::atomic<bool> enabled_{false};
   bool widgets_enabled_ = true;

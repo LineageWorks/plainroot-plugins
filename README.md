@@ -53,6 +53,12 @@ placement or settings manually. `--config FILE` selects a different file and `--
 validates it without connecting to Wayland or requesting a forecast. Restart
 the host after editing its configuration.
 
+Open **Widget settings** in the panel's system menu to preview the available
+desktop widgets. Selecting a preview centers the widget on that display,
+saves its percentage-based placement, and starts edit mode with it selected.
+You can place multiple Clock and Weather widgets. Selecting Sound visualizer
+again moves its existing instance and keeps its settings.
+
 With the widget host running, use `plainroot-ctl widgets on`, `off`, or
 `status` to control widget visibility for this session. Turning widgets off
 also closes edit mode. Your saved layout is used again when widgets are

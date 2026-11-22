@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -31,6 +32,12 @@ struct Widget {
   std::filesystem::path service_script, widget_script;
 };
 
+struct WidgetAddition {
+  std::string layout;
+  std::vector<Widget> widgets;
+  std::string id;
+};
+
 std::filesystem::path default_config();
 std::filesystem::path user_config();
 std::filesystem::path package_root();
@@ -41,7 +48,12 @@ BoundsPercent to_percent(Bounds bounds, int output_width, int output_height);
 BoundsPercent edited_percent(const Widget& widget, Bounds before, Bounds after,
                              int output_width, int output_height);
 Bounds minimum_bounds(const Widget& widget);
+uint32_t available_widget_types();
+WidgetAddition prepare_widget(const std::string& revision, uint32_t type, const std::string& output,
+                              int width, int height);
 std::string read_layout(const std::filesystem::path& path);
+void save_layout(const std::filesystem::path& source, const std::filesystem::path& destination,
+                 std::string& revision, std::string updated);
 void save_bounds(const std::filesystem::path& source, const std::filesystem::path& destination,
                  std::string& revision, const std::string& id, BoundsPercent bounds);
 

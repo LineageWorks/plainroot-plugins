@@ -1,4 +1,5 @@
 #include "../src/desktop/config.hpp"
+#include <plainroot/plugins/client.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -37,6 +38,28 @@ int main(int argc, char** argv) {
     const auto geometry = edited_percent(clock, phone, moved, 390, 844);
     require(geometry.width == clock.bounds_percent->width, "moving preserves the requested percentage width");
     require(geometry.height == clock.bounds_percent->height, "moving preserves the requested percentage height");
+
+    const auto catalog = available_widget_types();
+    require(catalog == (PLAINROOT_PLUGINS_WIDGET_CLOCK | PLAINROOT_PLUGINS_WIDGET_WEATHER |
+                        PLAINROOT_PLUGINS_WIDGET_VISUALIZER), "the catalog reports the installed packages");
+    const auto from_empty = prepare_widget(R"({"version":1,"widgets":[]})",
+        PLAINROOT_PLUGINS_WIDGET_CLOCK, "DP-2", 390, 844);
+    require(from_empty.widgets.size() == 1 && from_empty.id == "clock", "a blank desktop accepts a widget");
+    const auto added = prepare_widget(from_empty.layout, PLAINROOT_PLUGINS_WIDGET_CLOCK, "eDP-1", 390, 844);
+    const auto& second = find_widget(added.widgets, added.id);
+    const auto center = resolve_bounds(second, 390, 844);
+    require(added.widgets.size() == 2 && added.id == "clock-2" && second.output == "eDP-1" &&
+            second.time_format == "24h" && 2 * center.x + center.width == 390 &&
+            2 * center.y + center.height >= 843, "adding a second clock centers it at its minimum size");
+    const auto original = read_layout(argv[1]);
+    const auto weather = prepare_widget(original, PLAINROOT_PLUGINS_WIDGET_WEATHER, "DP-2", 768, 1024);
+    require(weather.id == "weather-2" &&
+            find_widget(weather.widgets, weather.id).location == find_widget(preset, "weather").location,
+            "placing Weather inherits the bundled forecast settings");
+    const auto moved_viz = prepare_widget(original, PLAINROOT_PLUGINS_WIDGET_VISUALIZER, "DP-2", 1366, 768);
+    const auto& viz = find_widget(moved_viz.widgets, moved_viz.id);
+    require(moved_viz.id == "visualizer" && moved_viz.widgets.size() == preset.size() &&
+            viz.output == "DP-2" && viz.bar_count == 24, "placing the singleton keeps its ID and settings");
 
     const auto legacy = temporary.path / "legacy.json";
     std::ofstream(legacy) << R"({"version":1,"widgets":[{"id":"old-clock",

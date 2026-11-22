@@ -337,6 +337,12 @@ int run_widget(const Widget& widget, int placement_fd) {
        &resources.window, error.data(), error.size()) != PLAINROOT_TOOLKIT_RESULT_OK)
     throw std::runtime_error(error.data());
 
+  if (placement_fd >= 0 && plainroot_toolkit_window_set_ready_callback_v1(
+          resources.window, [](void* data, plainroot_toolkit_window*) {
+            report_widget_surface_ready(*static_cast<int*>(data));
+          }, &placement_fd) != PLAINROOT_TOOLKIT_RESULT_OK)
+    throw std::runtime_error("unable to observe widget surface readiness");
+
   std::jthread updates([&](std::stop_token stop) { run_updates(resources, widget, stop); });
   std::jthread placement;
   if (placement_fd >= 0) {

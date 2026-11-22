@@ -1,4 +1,5 @@
 #include "config.hpp"
+#include <plainroot/plugins/client.h>
 
 #include <plainroot/config/config.hpp>
 #include <plainroot/core/filesystem.hpp>
@@ -21,11 +22,12 @@ struct Package {
   const char* directory;
   const char* widget;
   Kind kind;
+  plainroot_plugins_widget_v1 type;
 };
 constexpr Package packages[]{
-    {"org.plainroot.clock", "clock", "clock", Kind::clock},
-    {"org.plainroot.weather", "weather", "forecast", Kind::weather},
-    {"org.plainroot.sound-visualizer", "sound-visualizer", "bars", Kind::visualizer},
+    {"org.plainroot.clock", "clock", "clock", Kind::clock, PLAINROOT_PLUGINS_WIDGET_CLOCK},
+    {"org.plainroot.weather", "weather", "forecast", Kind::weather, PLAINROOT_PLUGINS_WIDGET_WEATHER},
+    {"org.plainroot.sound-visualizer", "sound-visualizer", "bars", Kind::visualizer, PLAINROOT_PLUGINS_WIDGET_VISUALIZER},
 };
 
 fs::path distributed_data() {
@@ -126,11 +128,15 @@ fs::path user_config() {
   return home.empty() ? home : home / "plainroot/plugins/desktop.json";
 }
 
-fs::path default_config() {
-  if (const auto config = user_config(); !config.empty() && fs::exists(config)) return config;
+static fs::path preset_config() {
   const auto data = distributed_data();
   const auto installed = data / "desktop.json";
   return fs::exists(installed) ? installed : data / "config/desktop.json";
+}
+
+std::filesystem::path default_config() {
+  if (const auto config = user_config(); !config.empty() && fs::exists(config)) return config;
+  return preset_config();
 }
 
 std::string read_layout(const fs::path& path) {
@@ -140,12 +146,13 @@ std::string read_layout(const fs::path& path) {
   return std::string(buffer.text());
 }
 
-std::vector<Widget> load_config(const fs::path& path) {
-  const auto root = parse_layout(read_layout(path));
-  integer(root.get(), "version", 1, 1);
-  const auto* entries = json_object_get(root.get(), "widgets");
-  if (!json_is_array(entries) || json_array_size(entries) == 0 || json_array_size(entries) > 16)
-    throw std::runtime_error("desktop config requires 1–16 widget instances");
+constexpr size_t max_widgets = 16;
+
+static std::vector<Widget> parse_widgets(json_t* root) {
+  integer(root, "version", 1, 1);
+  const auto* entries = json_object_get(root, "widgets");
+  if (!json_is_array(entries) || json_array_size(entries) > max_widgets)
+    throw std::runtime_error("desktop config requires a list of up to 16 widget instances");
   std::vector<Widget> widgets;
   std::set<std::string> ids;
   bool visualizer_added = false;
@@ -200,6 +207,24 @@ std::vector<Widget> load_config(const fs::path& path) {
   return widgets;
 }
 
+std::vector<Widget> load_config(const fs::path& path) {
+  return parse_widgets(parse_layout(read_layout(path)).get());
+}
+
+uint32_t available_widget_types() {
+  uint32_t types = 0;
+  for (const auto& package : packages) {
+    try {
+      Widget widget{};
+      load_manifest(package, widget);
+      types |= package.type;
+    } catch (const std::exception&) {
+      // A package whose manifest or scripts are missing cannot be placed.
+    }
+  }
+  return types;
+}
+
 const Widget& find_widget(const std::vector<Widget>& widgets, const std::string& id) {
   const auto it = std::find_if(widgets.begin(), widgets.end(), [&](const auto& w) { return w.id == id; });
   if (it == widgets.end()) throw std::runtime_error("unknown widget instance: " + id);
@@ -250,27 +275,79 @@ BoundsPercent edited_percent(const Widget& widget, Bounds before, Bounds after, 
   return result;
 }
 
-void save_bounds(const fs::path& source, const fs::path& destination, std::string& revision,
-                 const std::string& id, BoundsPercent bounds) {
-  const bool creating = source != destination;
-  if (read_layout(source) != revision || (creating && fs::exists(destination)))
-    throw std::runtime_error("desktop configuration changed outside edit mode");
-  const auto root = parse_layout(revision);
-  auto* entries = json_object_get(root.get(), "widgets");
-  size_t index;
-  json_t* entry = nullptr;
-  json_array_foreach(entries, index, entry) {
-    if (field(entry, "id") == id) break;
-  }
-  if (!entry || index == json_array_size(entries)) throw std::runtime_error("unknown widget instance: " + id);
+static std::string serialize_layout(json_t* layout) {
+  const std::unique_ptr<char, decltype(&std::free)> data(json_dumps(layout, JSON_INDENT(2)), std::free);
+  if (!data) throw std::runtime_error("unable to encode desktop configuration");
+  return std::string(data.get()) + '\n';
+}
+
+static void set_bounds(json_t* entry, BoundsPercent bounds) {
   if (json_object_set_new(entry, "bounds_percent", json_pack("{s:f,s:f,s:f,s:f}",
       "x", bounds.x, "y", bounds.y, "width", bounds.width, "height", bounds.height)) != 0)
     throw std::runtime_error("unable to update widget bounds");
   json_object_del(entry, "bounds");
-  const std::unique_ptr<char, decltype(&std::free)> data(json_dumps(root.get(), JSON_INDENT(2)), std::free);
-  if (!data) throw std::runtime_error("unable to encode desktop configuration");
-  std::string updated = data.get();
-  updated += '\n';
+}
+
+WidgetAddition prepare_widget(const std::string& revision, uint32_t type, const std::string& output,
+                              int width, int height) {
+  const auto definition = std::find_if(std::begin(packages), std::end(packages),
+                                       [type](const auto& package) { return package.type == type; });
+  if (definition == std::end(packages) || output.empty() || width <= 0 || height <= 0)
+    throw std::runtime_error("unknown widget type or output");
+  const auto matches = [&](json_t* entry) {
+    return field(entry, "plugin") == definition->id && field(entry, "widget") == definition->widget;
+  };
+
+  const auto layout = parse_layout(revision);
+  auto* entries = json_object_get(layout.get(), "widgets");
+  json_t* entry = nullptr;
+  std::set<std::string> ids;
+  const auto count = json_array_size(entries);
+  for (size_t i = 0; i < count; ++i) {
+    auto* item = json_array_get(entries, i);
+    ids.insert(field(item, "id"));
+    if (type == PLAINROOT_PLUGINS_WIDGET_VISUALIZER && matches(item)) entry = item;
+  }
+  if (!entry) {
+    if (count >= max_widgets) throw std::runtime_error("the desktop already has 16 widget instances");
+    const auto preset = parse_layout(read_layout(preset_config()));
+    auto* defaults = json_object_get(preset.get(), "widgets");
+    size_t i;
+    json_t* item;
+    json_array_foreach(defaults, i, item) {
+      if (!matches(item)) continue;
+      if (json_array_append_new(entries, json_deep_copy(item)) != 0)
+        throw std::runtime_error("unable to append a desktop widget");
+      entry = json_array_get(entries, count);
+      break;
+    }
+    if (!entry) throw std::runtime_error("no defaults for this desktop widget");
+    const auto base = field(entry, "id");
+    auto id = base;
+    for (unsigned index = 2; ids.contains(id); ++index) id = base + "-" + std::to_string(index);
+    if (json_object_set_new(entry, "id", json_string(id.c_str())) != 0)
+      throw std::runtime_error("unable to assign the widget instance ID");
+  }
+
+  const auto id = field(entry, "id");
+  if (json_object_set_new(entry, "output", json_string(output.c_str())) != 0)
+    throw std::runtime_error("unable to assign the widget output");
+  auto widgets = parse_widgets(layout.get());
+  auto widget = std::find_if(widgets.begin(), widgets.end(), [&](const auto& item) { return item.id == id; });
+  if (widget == widgets.end()) throw std::runtime_error("unable to load the placed widget");
+  auto bounds = resolve_bounds(*widget, width, height);
+  bounds.x = (width - bounds.width) / 2;
+  bounds.y = (height - bounds.height) / 2;
+  widget->bounds_percent = to_percent(bounds, width, height);
+  set_bounds(entry, *widget->bounds_percent);
+  return {serialize_layout(layout.get()), std::move(widgets), id};
+}
+
+void save_layout(const fs::path& source, const fs::path& destination, std::string& revision,
+                 std::string updated) {
+  const bool creating = source != destination;
+  if (destination.empty() || read_layout(source) != revision || (creating && fs::exists(destination)))
+    throw std::runtime_error("desktop configuration changed outside edit mode");
   namespace filesystem = plainroot::core::filesystem;
   filesystem::AtomicWriter writer;
   filesystem::WriteOptions write_options;
@@ -281,5 +358,20 @@ void save_bounds(const fs::path& source, const fs::path& destination, std::strin
       writer.write(updated) != PLAINROOT_CORE_FS_OK || writer.commit() != PLAINROOT_CORE_FS_OK)
     throw std::runtime_error("unable to save desktop configuration: " + destination.string());
   revision = std::move(updated);
+}
+
+void save_bounds(const fs::path& source, const fs::path& destination, std::string& revision,
+                 const std::string& id, BoundsPercent bounds) {
+  const auto root = parse_layout(revision);
+  auto* entries = json_object_get(root.get(), "widgets");
+  size_t index;
+  json_t* entry;
+  json_array_foreach(entries, index, entry) {
+    if (field(entry, "id") != id) continue;
+    set_bounds(entry, bounds);
+    save_layout(source, destination, revision, serialize_layout(root.get()));
+    return;
+  }
+  throw std::runtime_error("unknown widget instance: " + id);
 }
 }
