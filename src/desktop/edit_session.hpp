@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config.hpp"
+#include "hyprland_edit_workspace.hpp"
 
 #include <atomic>
 #include <functional>
@@ -25,7 +26,7 @@ class EditSession final {
   using OutputBounds = std::function<Bounds(const std::string&)>;
 
   EditSession(std::filesystem::path config, std::filesystem::path destination,
-              std::vector<Widget> widgets, OutputBounds output_bounds);
+              std::vector<Widget> widgets, OutputBounds output_bounds, int display_fd);
   ~EditSession();
   bool enabled() const { return enabled_.load(); }
   void set_enabled(bool enabled);
@@ -37,8 +38,10 @@ class EditSession final {
   uint32_t widget_types() const { return widget_types_; }
   void place_widget(uint32_t type, const std::string& output);
   bool restack_editor();
+  void maintain_workspace();
 
  private:
+  void stop_editor();
   void start_editor(const std::vector<Widget>& widgets, const std::string& selected = {});
   bool remove(const std::string& id);
   void configure(const Widget& settings);
@@ -58,6 +61,7 @@ class EditSession final {
   std::atomic<bool> enabled_{false};
   bool widgets_enabled_ = true;
   bool shutdown_requested_ = false;
+  HyprlandEditWorkspace workspace_;
   std::jthread editor_;
 };
 

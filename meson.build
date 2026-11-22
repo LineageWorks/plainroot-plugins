@@ -1,7 +1,7 @@
 project(
   'plainroot-plugins',
   ['c', 'cpp'],
-  version: '0.1.2',
+  version: '0.1.3',
   license: 'GPL-3.0-or-later',
   license_files: ['LICENSE', 'LICENSE-Material-Icons-Apache-2.0'],
   meson_version: '>= 1.3.0',
@@ -71,7 +71,8 @@ desktop_dep = declare_dependency(
 desktop_host = executable(
   'plainroot-pluginsd',
   ['src/desktop/main.cpp', 'src/desktop/widget.cpp', 'src/desktop/weather.cpp',
-   'src/desktop/editor.cpp', 'src/desktop/settings_dialog.cpp', 'src/desktop/edit_session.cpp', 'src/desktop/daemon_control.cpp'],
+   'src/desktop/editor.cpp', 'src/desktop/settings_dialog.cpp', 'src/desktop/edit_session.cpp',
+   'src/desktop/hyprland_edit_workspace.cpp', 'src/desktop/daemon_control.cpp'],
   dependencies: [desktop_dep, i18n_dep, toolkit_dep, toolkit_lua_dep, net_dep,
                  canvas_lua_dep, ui_dep, glib_dep, sqlite_dep, threads_dep,
                  render_dep, wayland_adapter_dep, systemd_dep],

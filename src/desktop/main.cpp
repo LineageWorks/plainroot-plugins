@@ -203,7 +203,7 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
     throw std::runtime_error(tr("Cannot connect to the Wayland display."));
   EditSession edit(config, destination, widgets, [&](const auto& name) {
     return output_bounds(outputs.get(), name);
-  });
+  }, plainroot_wayland_display_file_descriptor(outputs.get()));
   std::unique_ptr<sd_bus, decltype(&sd_bus_unref)> bus(register_edit_session(edit), sd_bus_unref);
   if (ready && !bus) throw std::runtime_error(tr("Cannot connect to the session bus."));
   if (ready) ready();
@@ -218,6 +218,7 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
       break;
     }
     if (*reflow && edit.enabled()) edit.set_enabled(false);
+    edit.maintain_workspace();
     for (int i = 0; bus && i < 16; ++i) {
       const int status = sd_bus_process(bus.get(), nullptr);
       if (status < 0) {

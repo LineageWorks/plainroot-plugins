@@ -85,8 +85,11 @@ press F2 to open its configuration. Clock offers 12- and 24-hour display,
 Weather uses a location name and decimal latitude and longitude, and Sound
 visualizer supports 1 to 1024 bars. Save reloads the changed widget while
 preserving its placement. Cancel leaves its settings as they were.
-Open application windows stay above the editor. Work in the exposed desktop
-area to move or resize a widget.
+On Hyprland with Lua IPC, the editor opens an empty special workspace on
+the editing display and holds workspace navigation there. Select **Exit edit
+mode** in the panel to return to the previous workspace. The compositor also
+restores it if the widget host exits unexpectedly. On other compositors,
+drag or resize widgets in the exposed desktop area below open windows.
 
 Each completed edit saves automatically. The packaged preset creates a user
 configuration on the first edit. With `--config FILE`, the host updates that

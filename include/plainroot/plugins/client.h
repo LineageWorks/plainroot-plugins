@@ -13,6 +13,9 @@
 extern "C" {
 #endif
 
+/* Session-local Hyprland edit workspaces use this reserved name prefix. */
+#define PLAINROOT_PLUGINS_EDIT_WORKSPACE_PREFIX "plainroot-widget-edit-"
+
 typedef enum {
   PLAINROOT_PLUGINS_EDIT_OK = 0,
   PLAINROOT_PLUGINS_EDIT_UNAVAILABLE = 1,

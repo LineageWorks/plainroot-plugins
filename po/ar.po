@@ -185,3 +185,7 @@ msgstr "تعذّر حفظ إعدادات الأداة"
 
 msgid "Select a widget. Press F2 to open its settings or Delete to remove it."
 msgstr "حدّد أداة. اضغط على مفتاح F2 لفتح إعداداتها أو مفتاح الحذف لإزالتها."
+
+#: src/desktop/hyprland_edit_workspace.cpp:299
+msgid "Could not open the widget edit workspace."
+msgstr "تعذّر فتح مساحة عمل تحرير الأدوات."

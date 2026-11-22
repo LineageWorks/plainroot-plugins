@@ -18,26 +18,37 @@
 namespace plainroot::plugins::desktop {
 
 EditSession::EditSession(std::filesystem::path config, std::filesystem::path destination,
-                         std::vector<Widget> widgets, OutputBounds output_bounds)
+                         std::vector<Widget> widgets, OutputBounds output_bounds, int display_fd)
     : config_(std::move(config)), destination_(std::move(destination)),
       revision_(read_layout(config_)), widgets_(std::move(widgets)),
-      output_bounds_(std::move(output_bounds)), widget_types_(available_widget_types()) {}
+      output_bounds_(std::move(output_bounds)), widget_types_(available_widget_types()),
+      workspace_(display_fd) {}
 
 EditSession::~EditSession() = default;
 
+void EditSession::stop_editor() {
+  if (!editor_.joinable()) return;
+  editor_.request_stop();
+  editor_.join();
+}
+
 void EditSession::set_enabled(bool enabled) {
   if (enabled && enabled_) return;
-  if (editor_.joinable()) {
-    editor_.request_stop();
-    editor_.join();
-  }
+  stop_editor();
+  workspace_.leave();
   if (!enabled) return;
   if (!widgets_enabled_) throw std::runtime_error("desktop widgets are disabled");
   if (destination_.empty()) throw std::runtime_error("no user configuration directory is available");
   if (read_layout(config_) != revision_ || (config_ != destination_ && std::filesystem::exists(destination_)))
     throw std::runtime_error("desktop configuration changed; restart the widget host to load it");
   selected_.clear();
-  start_editor(widgets_);
+  workspace_.enter(widgets_);
+  try {
+    start_editor(widgets_);
+  } catch (...) {
+    workspace_.leave();
+    throw;
+  }
 }
 
 void EditSession::start_editor(const std::vector<Widget>& widgets, const std::string& selected) {
@@ -69,7 +80,8 @@ void EditSession::place_widget(uint32_t type, const std::string& output) {
   if (bounds.width <= 0 || bounds.height <= 0)
     throw std::runtime_error("the requested output is unavailable");
   const bool was_editing = enabled();
-  set_enabled(false);
+  stop_editor();
+  if (!was_editing) workspace_.leave();
   try {
     std::lock_guard lock(mutex_);
     auto next = prepare_widget(revision_, type, output, bounds.width, bounds.height);
@@ -78,6 +90,7 @@ void EditSession::place_widget(uint32_t type, const std::string& output) {
     auto pending = placed_;
     pending.insert_or_assign(placed.id, placed);
     // Keep editor saves blocked until the new layout has been committed.
+    workspace_.enter(next.widgets, output);
     start_editor(next.widgets, next.id);
     save_layout(config_, destination_, revision_, std::move(next.layout));
     config_.swap(saved_path);
@@ -87,11 +100,12 @@ void EditSession::place_widget(uint32_t type, const std::string& output) {
     selected_.swap(next.id);
     widgets_enabled_ = true;
   } catch (...) {
-    set_enabled(false);
+    stop_editor();
     if (was_editing) {
       try { start_editor(widgets_, selected_); }
       catch (const std::exception& ex) { std::fprintf(stderr, "plainroot-pluginsd: %s\n", ex.what()); }
     }
+    if (!enabled()) workspace_.leave();
     throw;
   }
 }
@@ -100,14 +114,20 @@ bool EditSession::restack_editor() {
   if (!enabled()) return true;
   if (dialog_or_restack_.exchange(true)) return false;
   try {
-    set_enabled(false);
+    stop_editor();
     start_editor(widgets_, selected_);
   } catch (...) {
+    workspace_.leave();
     dialog_or_restack_ = false;
     throw;
   }
   dialog_or_restack_ = false;
   return true;
+}
+
+void EditSession::maintain_workspace() {
+  if (!enabled()) workspace_.leave();
+  else if (!workspace_.renew()) set_enabled(false);
 }
 
 void EditSession::set_widgets_enabled(bool enabled) {

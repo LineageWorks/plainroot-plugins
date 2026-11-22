@@ -1,3 +1,4 @@
+src/desktop/hyprland_edit_workspace.cpp
 src/desktop/main.cpp
 src/desktop/daemon_control.cpp
 src/desktop/edit_session.cpp
