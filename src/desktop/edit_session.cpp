@@ -189,7 +189,7 @@ void EditSession::configure(const Widget& settings) {
   auto saved_path = destination_;
   auto pending = reconfigured_;
   auto selected = widget->id;
-  pending.insert(selected);
+  pending.insert_or_assign(selected, updated);
   if (!save_settings(config_, destination_, revision_, updated)) return;
   config_.swap(saved_path);
   *widget = std::move(updated);

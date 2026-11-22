@@ -1,0 +1,72 @@
+#include "desktop/weather_service.hpp"
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <poll.h>
+#include <thread>
+
+using namespace std::chrono_literals;
+using plainroot::plugins::desktop::WeatherService;
+
+namespace {
+void require(bool condition, const char* message) {
+  if (condition) return;
+  std::fprintf(stderr, "%s\n", message);
+  std::exit(1);
+}
+
+template <typename Check>
+void until(WeatherService& service, const WeatherService::Locations& locations,
+           Check check, const char* message) {
+  const auto deadline = WeatherService::Clock::now() + 4s;
+  do {
+    service.update(locations);
+    if (check()) return;
+    pollfd event{service.notification_fd(), POLLIN, 0};
+    (void)poll(&event, 1, 20);
+  } while (WeatherService::Clock::now() < deadline);
+  require(false, message);
+}
+}
+
+int main(int argc, char** argv) {
+  require(argc == 3, "expected a weather fixture URL and marker directory");
+  const std::string address(argv[1]);
+  const std::filesystem::path markers(argv[2]);
+  const auto shared = address + "/shared";
+  const auto stale = address + "/stale";
+  const auto pending = address + "/pending";
+  WeatherService service;
+  const WeatherService::Locations locations{shared, shared, shared, stale, pending};
+
+  until(service, locations, [&] {
+    const auto fresh = service.forecast(shared);
+    return fresh && fresh->available && !fresh->stale && fresh->temperature == 21 &&
+           std::filesystem::exists(markers / "stale-started") &&
+           std::filesystem::exists(markers / "pending-started");
+  }, "expected a shared forecast and two concurrent requests");
+
+  const auto cached = service.forecast(stale);
+  require(cached && cached->available && cached->stale && cached->temperature == 17,
+          "refresh failure must preserve the last forecast");
+  const auto deadline = WeatherService::Clock::now() + 4s;
+  do {
+    service.update({shared, stale});
+    if (std::filesystem::exists(markers / "pending-cancelled")) break;
+    std::this_thread::sleep_for(20ms);
+  } while (WeatherService::Clock::now() < deadline);
+  require(std::filesystem::exists(markers / "pending-cancelled"),
+          "removing a location's last subscriber must cancel its request");
+  require(service.forecast(stale) == cached && !service.forecast(pending),
+          "forecast state must be scoped to active locations");
+
+  service.update({});
+  require(service.notification_fd() < 0 && service.next_deadline() == WeatherService::Clock::time_point::max(),
+          "the forecast service must sleep after the last subscriber leaves");
+  service.update({shared});
+  require(service.forecast(shared) && !service.forecast(shared)->stale,
+          "resubscribing should reuse a fresh cached forecast");
+  return 0;
+}

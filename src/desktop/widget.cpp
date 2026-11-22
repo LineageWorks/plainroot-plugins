@@ -4,6 +4,7 @@
 #include "placement_channel.hpp"
 #include "service.hpp"
 #include "weather.hpp"
+#include "weather_service.hpp"
 
 #include <plainroot/settings/client.h>
 #include <plainroot/toolkit/toolkit.h>
@@ -208,7 +209,29 @@ struct PlacementWatch {
   int width;
   int height;
   Bounds bounds;
+  Bindings forecast_bindings;
   Watch channel;
+
+  void update(const WidgetUpdate& update) {
+    if (update.changes & WidgetUpdate::placement_changed) {
+      widget.bounds_percent = update.bounds;
+      const auto next = resolve_bounds(widget, width, height);
+      if (next != bounds) {
+        const int32_t margins[]{next.y, 0, 0, next.x};
+        if (plainroot_toolkit_layer_window_set_bounds_v1(resources.window,
+                next.width, next.height, margins) == PLAINROOT_TOOLKIT_RESULT_OK)
+          bounds = next;
+      }
+    }
+    if (widget.kind == Kind::weather && (update.changes & WidgetUpdate::forecast_changed)) {
+      auto bindings = evaluate_service(widget.service_script, weather_input(widget, update.forecast));
+      if (bindings != forecast_bindings) {
+        apply(resources.view, bindings);
+        forecast_bindings = std::move(bindings);
+        plainroot_toolkit_window_request_redraw(resources.window);
+      }
+    }
+  }
 
   static gboolean ready(int fd, GIOCondition flags, void* data) noexcept {
     auto& watch = *static_cast<PlacementWatch*>(data);
@@ -217,15 +240,12 @@ struct PlacementWatch {
       return G_SOURCE_REMOVE;
     }
     if (flags & G_IO_IN) {
-      if (const auto placement = receive_placement(fd)) {
-        watch.widget.bounds_percent = placement;
-        const auto next = resolve_bounds(watch.widget, watch.width, watch.height);
-        if (next != watch.bounds) {
-          const int32_t margins[]{next.y, 0, 0, next.x};
-          if (plainroot_toolkit_layer_window_set_bounds_v1(watch.resources.window,
-                  next.width, next.height, margins) == PLAINROOT_TOOLKIT_RESULT_OK)
-            watch.bounds = next;
-        }
+      try {
+        watch.update(receive_widget_updates(fd));
+      } catch (const std::exception& error) {
+        std::fprintf(stderr, "plainroot-pluginsd: %s: %s\n", watch.widget.id.c_str(), error.what());
+        plainroot_toolkit_application_quit(watch.resources.app);
+        return G_SOURCE_REMOVE;
       }
     }
     return G_SOURCE_CONTINUE;
@@ -332,7 +352,7 @@ void run_weather_updates(Resources& resources, const Widget& widget, std::stop_t
 
 Bindings initial_state(const Widget& widget) {
   if (widget.kind == Kind::clock) return clock_state(widget, local_time(std::time(nullptr)));
-  auto inputs = weather_input(widget, {}, false);
+  auto inputs = weather_input(widget, {});
   inputs["status"] = tr("Loading forecast…");
   return evaluate_service(widget.service_script, inputs);
 }
@@ -372,7 +392,7 @@ void check_widget(const Widget& widget) {
         "precipitation_probability_max": [100, 90]
       }
     })";
-    const auto forecast = weather_input(widget, sample, true);
+    const auto forecast = weather_input(widget, decode_forecast(sample, true));
     if (!forecast.contains("temperature")) throw std::runtime_error("unable to read sample forecast");
     check_layout(evaluate_service(widget.service_script, forecast));
   }
@@ -424,13 +444,15 @@ int run_widget(const Widget& widget, int placement_fd) {
     throw std::runtime_error("unable to observe widget surface readiness");
 
   PlacementWatch placement{resources, widget, static_cast<int>(output.width_logical),
-                           static_cast<int>(output.height_logical), bounds, {}};
+                           static_cast<int>(output.height_logical), bounds,
+                           widget.kind == Kind::weather ? initial : Bindings{}, {}};
   if (placement_fd >= 0)
     placement.channel.attach(placement_fd, PlacementWatch::ready, &placement);
   ClockWatch clock{resources, widget, std::move(initial), -1, -1, {}, {}};
   std::jthread updates;
   if (widget.kind == Kind::clock) clock.start();
-  else updates = std::jthread([&](std::stop_token stop) { run_weather_updates(resources, widget, stop); });
+  else if (placement_fd < 0)
+    updates = std::jthread([&](std::stop_token stop) { run_weather_updates(resources, widget, stop); });
   const auto result = plainroot_toolkit_application_run_v1(resources.app, error.data(), error.size());
   if (result != PLAINROOT_TOOLKIT_RESULT_OK) throw std::runtime_error(error.data());
   return 0;

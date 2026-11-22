@@ -20,6 +20,9 @@ output by default. Weather uses
 `32.70087, 35.29719` from the Open-Meteo geocoding result for Nazareth,
 Israel (`IL`, GeoNames ID `294098`). The forecast follows the city's timezone
 and the widget can display the last successful forecast from its local cache.
+Weather widgets with the same coordinates share one refresh per forecast
+interval. The host cancels the request when the last widget using that
+forecast leaves and keeps up to 64 saved forecasts.
 [Open-Meteo geocoding result](https://geocoding-api.open-meteo.com/v1/search?name=nazareth&count=10&language=en&format=json) ·
 [Forecast API](https://open-meteo.com/en/docs)
 

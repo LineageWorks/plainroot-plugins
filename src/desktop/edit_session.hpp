@@ -18,7 +18,8 @@ struct LayoutChanges {
   std::filesystem::path config;
   std::map<std::string, BoundsPercent> widgets;
   std::map<std::string, Widget> placed;
-  std::set<std::string> removed, reconfigured;
+  std::set<std::string> removed;
+  std::map<std::string, Widget> reconfigured;
 };
 
 class EditSession final {
@@ -58,7 +59,8 @@ class EditSession final {
   const uint32_t widget_types_;
   const int notification_fd_;
   std::map<std::string, Widget> placed_;
-  std::set<std::string> removed_, reconfigured_;
+  std::set<std::string> removed_;
+  std::map<std::string, Widget> reconfigured_;
   std::atomic<bool> dialog_or_restack_{false};
   std::map<std::string, BoundsPercent> modified_;
   std::atomic<bool> enabled_{false};

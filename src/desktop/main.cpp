@@ -4,6 +4,7 @@
 #include "localization.hpp"
 #include "placement_channel.hpp"
 #include "service.hpp"
+#include "weather_service.hpp"
 #include "widget.hpp"
 
 #include <plainroot/canvas_lua/canvas.h>
@@ -86,21 +87,28 @@ void check(const Widget& widget) {
 }
 
 struct Child {
+  Child(std::string program, const Widget& widget)
+      : executable(std::move(program)), id(widget.id), output(widget.output),
+        forecast_key(widget.kind == Kind::weather ? forecast_url(widget) : "") {}
+
   std::string executable;
   std::string id;
   std::string output;
+  std::string forecast_key;
   pid_t pid = 0;
   Clock::time_point retry{};
   std::chrono::seconds retry_delay = 3s;
   bool restarting = false;
   int placement = -1;
-  std::optional<BoundsPercent> pending_bounds{};
+  WidgetUpdate pending{};
+  std::optional<ForecastSnapshot> queued_forecast;
   std::size_t watch_index = 0;
 };
 
 void close_placement(Child& child) {
   if (child.placement >= 0) close(std::exchange(child.placement, -1));
-  child.pending_bounds.reset();
+  child.pending = {};
+  child.queued_forecast.reset();
 }
 
 int spawn(Child& child, const std::string& config) {
@@ -140,13 +148,22 @@ void start(Child& child, const std::string& config) {
   }
 }
 
-void publish_placement(Child& child, const LayoutChanges& changes) {
+void publish_updates(Child& child, const LayoutChanges& changes,
+                     const WeatherService& weather) {
   if (child.placement < 0) return;
-  if (const auto update = changes.widgets.find(child.id); update != changes.widgets.end())
-    child.pending_bounds = update->second;
-  if (!child.pending_bounds) return;
-  const auto sent = send(child.placement, &*child.pending_bounds, sizeof(BoundsPercent), MSG_NOSIGNAL);
-  if (sent >= 0 || (errno != EINTR && errno != EAGAIN)) child.pending_bounds.reset();
+  if (const auto update = changes.widgets.find(child.id); update != changes.widgets.end()) {
+    child.pending.changes |= WidgetUpdate::placement_changed;
+    child.pending.bounds = update->second;
+  }
+  if (const auto latest = weather.forecast(child.forecast_key);
+      latest && latest != child.queued_forecast) {
+    child.pending.changes |= WidgetUpdate::forecast_changed;
+    child.pending.forecast = *latest;
+    child.queued_forecast = latest;
+  }
+  if (child.pending.changes == 0) return;
+  const auto sent = send(child.placement, &child.pending, sizeof(child.pending), MSG_NOSIGNAL);
+  if (sent >= 0 || (errno != EINTR && errno != EAGAIN)) child.pending = {};
 }
 
 void restart_child(Child& child) {
@@ -210,11 +227,14 @@ Bounds output_bounds(plainroot_wayland_display* display, const std::string& name
 }
 
 bool wait_for_activity(plainroot_wayland_display* display, sd_bus* bus,
-                       std::vector<Child>& children, Clock::time_point deadline,
+                       int forecast_fd, std::vector<Child>& children,
+                       Clock::time_point deadline,
                        std::vector<plainroot_wayland_poll_fd_v1>& watches) {
   using namespace std::chrono;
   watches.clear();
   watches.push_back({sizeof(watches[0]), supervisor_fd, PLAINROOT_WAYLAND_POLL_READABLE, 0});
+  if (forecast_fd >= 0)
+    watches.push_back({sizeof(watches[0]), forecast_fd, PLAINROOT_WAYLAND_POLL_READABLE, 0});
   if (bus) {
     const int events = sd_bus_get_events(bus);
     const int descriptor = sd_bus_get_fd(bus);
@@ -235,7 +255,7 @@ bool wait_for_activity(plainroot_wayland_display* display, sd_bus* bus,
     if (child.placement < 0) continue;
     child.watch_index = watches.size();
     uint32_t flags = PLAINROOT_WAYLAND_POLL_READABLE;
-    if (child.pending_bounds) flags |= PLAINROOT_WAYLAND_POLL_WRITABLE;
+    if (child.pending.changes != 0) flags |= PLAINROOT_WAYLAND_POLL_WRITABLE;
     watches.push_back({sizeof(watches[0]), child.placement, flags, 0});
   }
   const auto timeout = deadline == Clock::time_point::max() ? -1 :
@@ -270,10 +290,13 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
 
   const auto executable = std::filesystem::read_symlink("/proc/self/exe");
   const auto overlay = executable.parent_path() / "plainroot-audio-visualizer-overlay";
+  const auto program = [&](const Widget& widget) {
+    return (widget.kind == Kind::visualizer ? overlay : executable).string();
+  };
   std::vector<Child> children;
   children.reserve(widgets.size());
   for (const auto& widget : widgets)
-    children.push_back({(widget.kind == Kind::visualizer ? overlay : executable).string(), widget.id, widget.output});
+    children.emplace_back(program(widget), widget);
 
   plainroot_wayland_display_options_v1 output_options{};
   output_options.struct_size = sizeof(output_options);
@@ -292,6 +315,7 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
   if (ready) ready();
   bool widgets_running = true;
   bool restack_pending = false;
+  WeatherService weather;
   std::vector<plainroot_wayland_poll_fd_v1> watches;
   int result = 0;
   while (!stopping) {
@@ -334,8 +358,7 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
       auto child = std::find_if(children.begin(), children.end(),
                                 [&](const auto& item) { return item.id == id; });
       if (child == children.end()) {
-        children.push_back({(widget.kind == Kind::visualizer ? overlay : executable).string(),
-                            widget.id, widget.output});
+        children.emplace_back(program(widget), widget);
       } else {
         changes.widgets.try_emplace(widget.id, *widget.bounds_percent);
         if (child->output != widget.output) {
@@ -345,10 +368,11 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
       }
     }
     if (!edit.widgets_enabled()) {
+      weather.update({});
       if (widgets_running) stop_children(children);
       widgets_running = false;
       const auto deadline = bus_pending ? Clock::now() : Clock::time_point::max();
-      if (!wait_for_activity(outputs.get(), bus.get(), children, deadline, watches)) {
+      if (!wait_for_activity(outputs.get(), bus.get(), -1, children, deadline, watches)) {
         result = 1;
         break;
       }
@@ -358,8 +382,13 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
     const auto active_config = changes.config.string();
     bool new_surface = false;
     auto deadline = bus_pending ? Clock::now() : Clock::time_point::max();
+    WeatherService::Locations subscriptions;
     for (auto& child : children) {
-      if (*reflow || changes.reconfigured.contains(child.id)) restart_child(child);
+      if (const auto updated = changes.reconfigured.find(child.id);
+          updated != changes.reconfigured.end()) {
+        if (!child.forecast_key.empty()) child.forecast_key = forecast_url(updated->second);
+        restart_child(child);
+      } else if (*reflow) restart_child(child);
       if (child.pid > 0) {
         if (widget_surface_became_ready(child.placement)) {
           new_surface = true;
@@ -373,13 +402,17 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
           child.restarting = false;
         }
       }
+      if (output_bounds(outputs.get(), child.output).width <= 0) continue;
+      if (!child.forecast_key.empty()) subscriptions.insert(child.forecast_key);
       if (child.pid == 0 && !stopping) {
-        if (output_bounds(outputs.get(), child.output).width > 0) {
-          if (Clock::now() >= child.retry) start(child, active_config);
-          if (child.pid == 0) deadline = std::min(deadline, child.retry);
-        }
-      } else if (!child.restarting) publish_placement(child, changes);
+        if (Clock::now() >= child.retry) start(child, active_config);
+        if (child.pid == 0) deadline = std::min(deadline, child.retry);
+      }
     }
+    weather.update(subscriptions);
+    deadline = std::min(deadline, weather.next_deadline());
+    for (auto& child : children)
+      if (child.pid > 0 && !child.restarting) publish_updates(child, changes, weather);
     restack_pending |= new_surface;
     if (restack_pending) {
       try { restack_pending = !edit.restack_editor(); }
@@ -390,13 +423,15 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
     }
     if (edit.enabled() || restack_pending)
       deadline = std::min(deadline, Clock::now() + 100ms);
-    if (!wait_for_activity(outputs.get(), bus.get(), children, deadline, watches)) {
+    if (!wait_for_activity(outputs.get(), bus.get(), weather.notification_fd(),
+                           children, deadline, watches)) {
       std::fprintf(stderr, "plainroot-pluginsd: %s\n", tr("The Wayland display connection closed."));
       result = 1;
       break;
     }
   }
   edit.set_enabled(false);
+  weather.update({});
   stop_children(children);
   return result;
 }

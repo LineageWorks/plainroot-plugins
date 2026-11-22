@@ -71,6 +71,7 @@ desktop_dep = declare_dependency(
 desktop_host = executable(
   'plainroot-pluginsd',
   ['src/desktop/main.cpp', 'src/desktop/widget.cpp', 'src/desktop/weather.cpp',
+   'src/desktop/weather_service.cpp',
    'src/desktop/editor.cpp', 'src/desktop/settings_dialog.cpp', 'src/desktop/edit_session.cpp',
    'src/desktop/hyprland_edit_workspace.cpp', 'src/desktop/daemon_control.cpp'],
   dependencies: [desktop_dep, i18n_dep, toolkit_dep, toolkit_lua_dep, net_dep,
@@ -85,6 +86,15 @@ placement_tests = executable('plainroot-widget-placement-tests', 'tests/placemen
                              dependencies: desktop_dep)
 test('Desktop widget placement and legacy migration', placement_tests,
      args: files('config/desktop.json'))
+
+weather_service_tests = executable(
+  'plainroot-widget-weather-service-tests',
+  ['tests/weather_service_test.cpp', 'src/desktop/weather.cpp', 'src/desktop/weather_service.cpp'],
+  include_directories: include_directories('src'),
+  dependencies: [desktop_dep, i18n_dep, net_dep, sqlite_dep, threads_dep],
+)
+test('Weather forecast sharing, cancellation, and cache limits', find_program('python3'),
+     args: [files('tests/weather_service_fixture.py'), weather_service_tests])
 
 install_subdir('packages', install_dir: plugin_data_dir)
 install_data('config/desktop.json', 'LICENSE-Material-Icons-Apache-2.0', install_dir: plugin_data_dir)
