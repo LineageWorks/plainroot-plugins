@@ -71,7 +71,7 @@ desktop_dep = declare_dependency(
 desktop_host = executable(
   'plainroot-pluginsd',
   ['src/desktop/main.cpp', 'src/desktop/widget.cpp', 'src/desktop/weather.cpp',
-   'src/desktop/editor.cpp', 'src/desktop/edit_session.cpp', 'src/desktop/daemon_control.cpp'],
+   'src/desktop/editor.cpp', 'src/desktop/settings_dialog.cpp', 'src/desktop/edit_session.cpp', 'src/desktop/daemon_control.cpp'],
   dependencies: [desktop_dep, i18n_dep, toolkit_dep, toolkit_lua_dep, net_dep,
                  canvas_lua_dep, ui_dep, glib_dep, sqlite_dep, threads_dep,
                  render_dep, wayland_adapter_dep, systemd_dep],

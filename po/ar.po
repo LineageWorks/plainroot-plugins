@@ -123,8 +123,65 @@ msgstr "تعذّر حفظ موضع الأداة"
 msgid "Widget could not be removed"
 msgstr "تعذّرت إزالة الأداة"
 
-msgid "Select a widget and press Delete to remove it."
-msgstr "حدّد أداة واضغط على مفتاح الحذف لإزالتها."
-
 msgid "Remove widget"
 msgstr "إزالة الأداة"
+
+msgid "Widget settings"
+msgstr "إعدادات الأداة"
+
+msgid "Clock settings"
+msgstr "إعدادات الساعة"
+
+msgid "Weather settings"
+msgstr "إعدادات الطقس"
+
+msgid "Sound visualizer settings"
+msgstr "إعدادات عارض الصوت"
+
+msgid "Time format"
+msgstr "تنسيق الوقت"
+
+msgid "12-hour"
+msgstr "١٢ ساعة"
+
+msgid "24-hour"
+msgstr "٢٤ ساعة"
+
+msgid "Location name"
+msgstr "اسم الموقع"
+
+msgid "Latitude"
+msgstr "خط العرض"
+
+msgid "Longitude"
+msgstr "خط الطول"
+
+msgid "Number of bars"
+msgstr "عدد الأعمدة"
+
+msgid "Cancel"
+msgstr "إلغاء"
+
+msgid "Save"
+msgstr "حفظ"
+
+msgid "Enter a location name."
+msgstr "أدخل اسم الموقع."
+
+msgid "Enter a latitude from −90 to 90."
+msgstr "أدخل خط عرض من −٩٠ إلى ٩٠."
+
+msgid "Enter a longitude from −180 to 180."
+msgstr "أدخل خط طول من −١٨٠ إلى ١٨٠."
+
+msgid "Enter a whole number from 1 to 1024."
+msgstr "أدخل عددًا صحيحًا من ١ إلى ١٠٢٤."
+
+msgid "Could not open widget settings"
+msgstr "تعذّر فتح إعدادات الأداة"
+
+msgid "Could not save widget settings"
+msgstr "تعذّر حفظ إعدادات الأداة"
+
+msgid "Select a widget. Press F2 to open its settings or Delete to remove it."
+msgstr "حدّد أداة. اضغط على مفتاح F2 لفتح إعداداتها أو مفتاح الحذف لإزالتها."

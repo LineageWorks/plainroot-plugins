@@ -123,8 +123,65 @@ msgstr "Не удалось сохранить размещение виджет
 msgid "Widget could not be removed"
 msgstr "Не удалось удалить виджет"
 
-msgid "Select a widget and press Delete to remove it."
-msgstr "Выберите виджет и нажмите Delete, чтобы удалить его."
-
 msgid "Remove widget"
 msgstr "Удалить виджет"
+
+msgid "Widget settings"
+msgstr "Настройки виджета"
+
+msgid "Clock settings"
+msgstr "Настройки часов"
+
+msgid "Weather settings"
+msgstr "Настройки погоды"
+
+msgid "Sound visualizer settings"
+msgstr "Визуализатор звука"
+
+msgid "Time format"
+msgstr "Формат времени"
+
+msgid "12-hour"
+msgstr "12 часов"
+
+msgid "24-hour"
+msgstr "24 часа"
+
+msgid "Location name"
+msgstr "Название места"
+
+msgid "Latitude"
+msgstr "Широта"
+
+msgid "Longitude"
+msgstr "Долгота"
+
+msgid "Number of bars"
+msgstr "Количество полос"
+
+msgid "Cancel"
+msgstr "Отмена"
+
+msgid "Save"
+msgstr "Сохранить"
+
+msgid "Enter a location name."
+msgstr "Введите название места."
+
+msgid "Enter a latitude from −90 to 90."
+msgstr "Введите широту от −90 до 90."
+
+msgid "Enter a longitude from −180 to 180."
+msgstr "Введите долготу от −180 до 180."
+
+msgid "Enter a whole number from 1 to 1024."
+msgstr "Введите целое число от 1 до 1024."
+
+msgid "Could not open widget settings"
+msgstr "Не удалось открыть настройки виджета"
+
+msgid "Could not save widget settings"
+msgstr "Не удалось сохранить настройки виджета"
+
+msgid "Select a widget. Press F2 to open its settings or Delete to remove it."
+msgstr "Выберите виджет. Нажмите F2, чтобы открыть его настройки, или Delete, чтобы удалить виджет."

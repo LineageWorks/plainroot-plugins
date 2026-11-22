@@ -17,7 +17,7 @@ struct LayoutChanges {
   std::filesystem::path config;
   std::map<std::string, BoundsPercent> widgets;
   std::map<std::string, Widget> placed;
-  std::set<std::string> removed;
+  std::set<std::string> removed, reconfigured;
 };
 
 class EditSession final {
@@ -36,11 +36,12 @@ class EditSession final {
   LayoutChanges take_changes();
   uint32_t widget_types() const { return widget_types_; }
   void place_widget(uint32_t type, const std::string& output);
-  void restack_editor();
+  bool restack_editor();
 
  private:
   void start_editor(const std::vector<Widget>& widgets, const std::string& selected = {});
   bool remove(const std::string& id);
+  void configure(const Widget& settings);
   void save(const std::string& id, BoundsPercent bounds);
 
   std::mutex mutex_;
@@ -51,7 +52,8 @@ class EditSession final {
   OutputBounds output_bounds_;
   const uint32_t widget_types_;
   std::map<std::string, Widget> placed_;
-  std::set<std::string> removed_;
+  std::set<std::string> removed_, reconfigured_;
+  std::atomic<bool> dialog_or_restack_{false};
   std::map<std::string, BoundsPercent> modified_;
   std::atomic<bool> enabled_{false};
   bool widgets_enabled_ = true;

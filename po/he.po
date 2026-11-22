@@ -123,8 +123,65 @@ msgstr "לא ניתן לשמור את מיקום הווידג׳ט"
 msgid "Widget could not be removed"
 msgstr "לא ניתן היה להסיר את הווידג׳ט"
 
-msgid "Select a widget and press Delete to remove it."
-msgstr "בחרו וידג׳ט ולחצו על מקש Delete כדי להסיר אותו."
-
 msgid "Remove widget"
 msgstr "הסרת וידג׳ט"
+
+msgid "Widget settings"
+msgstr "הגדרות וידג׳ט"
+
+msgid "Clock settings"
+msgstr "הגדרות שעון"
+
+msgid "Weather settings"
+msgstr "הגדרות מזג אוויר"
+
+msgid "Sound visualizer settings"
+msgstr "הגדרות מציג גלי הקול"
+
+msgid "Time format"
+msgstr "תבנית שעה"
+
+msgid "12-hour"
+msgstr "12 שעות"
+
+msgid "24-hour"
+msgstr "24 שעות"
+
+msgid "Location name"
+msgstr "שם המקום"
+
+msgid "Latitude"
+msgstr "קו רוחב"
+
+msgid "Longitude"
+msgstr "קו אורך"
+
+msgid "Number of bars"
+msgstr "מספר עמודות"
+
+msgid "Cancel"
+msgstr "ביטול"
+
+msgid "Save"
+msgstr "שמירה"
+
+msgid "Enter a location name."
+msgstr "יש להזין שם מקום."
+
+msgid "Enter a latitude from −90 to 90."
+msgstr "יש להזין קו רוחב בין −90 ל־90."
+
+msgid "Enter a longitude from −180 to 180."
+msgstr "יש להזין קו אורך בין −180 ל־180."
+
+msgid "Enter a whole number from 1 to 1024."
+msgstr "יש להזין מספר שלם בין 1 ל־1024."
+
+msgid "Could not open widget settings"
+msgstr "לא ניתן היה לפתוח את הגדרות הווידג׳ט"
+
+msgid "Could not save widget settings"
+msgstr "לא ניתן היה לשמור את הגדרות הווידג׳ט"
+
+msgid "Select a widget. Press F2 to open its settings or Delete to remove it."
+msgstr "בחרו וידג׳ט. לחצו על F2 כדי לפתוח את ההגדרות או על Delete כדי להסיר אותו."

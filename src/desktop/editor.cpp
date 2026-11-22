@@ -1,5 +1,6 @@
 #include "editor.hpp"
 #include "localization.hpp"
+#include "settings_dialog.hpp"
 #include "widget.hpp"
 
 #include <plainroot/render/canvas.hpp>
@@ -11,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <numbers>
 #include <stdexcept>
 #include <utility>
 
@@ -19,8 +21,8 @@ namespace {
 using Context = std::unique_ptr<plainroot_ui_context, decltype(&plainroot_ui_context_destroy)>;
 constexpr int handle_target = 32;
 constexpr int handle_size = 12;
-constexpr int remove_target = 48;
-constexpr int remove_size = 36;
+constexpr int action_target = 48;
+constexpr int action_size = 36;
 constexpr size_t no_selection = static_cast<size_t>(-1);
 
 bool contains(Bounds box, float x, float y) {
@@ -34,16 +36,27 @@ struct Drag {
   bool resizing;
 };
 
+enum class Action { settings, remove };
+
+struct ActionHit {
+  size_t index = no_selection;
+  Action action = Action::settings;
+  bool operator==(const ActionHit&) const = default;
+};
+
 struct Layer {
   Context context{nullptr, plainroot_ui_context_destroy};
   const SavePlacement* save = nullptr;
   const RemoveWidget* remove = nullptr;
+  const ConfigureWidget* configure = nullptr;
+  std::atomic<bool>* dialog_or_restack = nullptr;
+  SettingsDialog dialog;
   plainroot_toolkit_application* app = nullptr;
   bool rtl = false;
   int width{}, height{};
   std::vector<Widget> widgets;
   size_t selected = no_selection, hovered = no_selection;
-  size_t remove_hovered = no_selection, remove_pressed = no_selection;
+  ActionHit action_hovered, action_pressed;
   std::optional<Drag> drag;
 
   Bounds bounds(size_t index) const {
@@ -57,13 +70,14 @@ struct Layer {
     return {box.x + box.width - w, box.y + box.height - h, w, h};
   }
 
-  Bounds removal_bounds(Bounds box) const {
-    const int h = std::min(remove_target, box.height);
+  Bounds action_bounds(Bounds box, Action action) const {
+    const int h = std::min(action_target, box.height);
     const auto resize = resize_bounds(box);
-    // On short widgets, leave the resize target clear beside the button.
+    // On short widgets, leave the resize target clear beside the buttons.
     const int available = box.y + h > resize.y ? box.width - resize.width : box.width;
-    const int w = std::min(remove_target, available);
-    return {rtl ? box.x : box.x + available - w, box.y, w, h};
+    const int w = std::min(action_target, available / 2);
+    const int offset = action == Action::settings ? w : 0;
+    return {rtl ? box.x + offset : box.x + available - w - offset, box.y, w, h};
   }
 
   size_t hit(float x, float y) const {
@@ -73,9 +87,12 @@ struct Layer {
     return no_selection;
   }
 
-  size_t hit_remove(size_t index, float x, float y) const {
-    return index != no_selection && contains(removal_bounds(bounds(index)), x, y)
-        ? index : no_selection;
+  ActionHit hit_action(size_t index, float x, float y) const {
+    if (index == no_selection) return {};
+    const auto box = bounds(index);
+    for (const auto action : {Action::remove, Action::settings})
+      if (contains(action_bounds(box, action), x, y)) return {index, action};
+    return {};
   }
 
   Bounds adjust(Bounds box, int dx, int dy, bool resize) const {
@@ -98,6 +115,17 @@ struct Layer {
     widget.bounds_percent = geometry;
   }
 
+  void configure_at(size_t index) {
+    if (dialog.open()) return;
+    selected = index;
+    dialog.show(context.get(), widgets[index], [this, index](const Widget& settings) {
+      // The modal captures input, so the selected widget stays at this index.
+      auto draft = settings;
+      (*configure)(draft);
+      widgets[index] = std::move(draft);
+    }, *dialog_or_restack);
+  }
+
   void remove_at(size_t index) {
     bool empty = false;
     try {
@@ -109,7 +137,8 @@ struct Layer {
     widgets.erase(widgets.begin() + index);
     if (selected == index) selected = widgets.empty() ? no_selection : std::min(index, widgets.size() - 1);
     else if (selected != no_selection && selected > index) --selected;
-    hovered = remove_hovered = remove_pressed = no_selection;
+    hovered = no_selection;
+    action_hovered = action_pressed = {};
     if (empty) plainroot_toolkit_application_quit(app);
   }
 
@@ -142,14 +171,16 @@ struct Layer {
       case PLAINROOT_UI_EVENT_KEY_DOWN: return keyboard(event);
       case PLAINROOT_UI_EVENT_FOCUS_LOST:
         drag.reset();
-        hovered = remove_hovered = remove_pressed = no_selection;
+        hovered = no_selection;
+        action_hovered = action_pressed = {};
         return true;
       case PLAINROOT_UI_EVENT_POINTER_DOWN: {
         if (width <= 0 || height <= 0) return false;
         const auto index = hit(event.x, event.y);
-        remove_pressed = hit_remove(index, event.x, event.y);
-        if (remove_pressed != no_selection) {
-          hovered = remove_hovered = index;
+        action_pressed = hit_action(index, event.x, event.y);
+        if (action_pressed.index != no_selection) {
+          hovered = index;
+          action_hovered = action_pressed;
           return true;
         }
         selected = index;
@@ -165,17 +196,19 @@ struct Layer {
           return true;
         }
         const auto next = hit(event.x, event.y);
-        const auto next_button = hit_remove(next, event.x, event.y);
-        const bool changed = hovered != next || remove_hovered != next_button;
+        const auto next_button = hit_action(next, event.x, event.y);
+        const bool changed = hovered != next || action_hovered != next_button;
         hovered = next;
-        remove_hovered = next_button;
+        action_hovered = next_button;
         return changed;
       }
       case PLAINROOT_UI_EVENT_POINTER_UP: {
-        if (const auto pressed = std::exchange(remove_pressed, no_selection); pressed != no_selection) {
-          const auto index = hit(event.x, event.y);
-          remove_hovered = hit_remove(index, event.x, event.y);
-          if (remove_hovered == pressed) remove_at(pressed);
+        if (const auto pressed = std::exchange(action_pressed, {}); pressed.index != no_selection) {
+          action_hovered = hit_action(hit(event.x, event.y), event.x, event.y);
+          if (action_hovered == pressed) {
+            if (pressed.action == Action::settings) configure_at(pressed.index);
+            else remove_at(pressed.index);
+          }
           return true;
         }
         if (!drag) return false;
@@ -211,7 +244,7 @@ int draw(void* data, const plainroot_ui_rect_v1* area, const plainroot_ui_theme_
     layer.width = width;
     layer.height = height;
     layer.drag.reset();
-    layer.remove_pressed = layer.remove_hovered = no_selection;
+    layer.action_pressed = layer.action_hovered = {};
   }
   using namespace plainroot::render;
   Canvas2D canvas(commands, {area->x, area->y, area->width, area->height});
@@ -233,22 +266,38 @@ int draw(void* data, const plainroot_ui_rect_v1* area, const plainroot_ui_theme_
   };
   const auto remove_fill = semantic_color(PLAINROOT_UI_COLOR_ERROR_CONTAINER_V3);
   const auto remove_ink = semantic_color(PLAINROOT_UI_COLOR_ON_ERROR_CONTAINER_V3);
-  const auto paint_remove = [&](size_t index, Bounds box) {
-    const auto target = layer.removal_bounds(box);
-    const double size = std::min({remove_size, target.width, target.height}) * 1.0;
+  const auto settings_fill = semantic_color(PLAINROOT_UI_COLOR_SECONDARY_CONTAINER_V3);
+  const auto settings_ink = semantic_color(PLAINROOT_UI_COLOR_ON_SECONDARY_CONTAINER_V3);
+  const auto paint_action = [&](size_t index, Bounds box, Action action) {
+    const auto target = layer.action_bounds(box, action);
+    const double size = std::min({action_size, target.width, target.height}) * 1.0;
+    if (size < 4) return;
     const double x = area->x + target.x + target.width / 2.0;
     const double y = area->y + target.y + target.height / 2.0;
     const Rect button{x - size / 2, y - size / 2, size, size};
-    canvas.fill_ellipse(button, remove_fill);
-    if (index == layer.remove_hovered) {
-      auto state = remove_ink;
-      state.alpha *= index == layer.remove_pressed ? 0.12F : 0.08F;
+    const bool remove = action == Action::remove;
+    const auto ink = remove ? remove_ink : settings_ink;
+    canvas.fill_ellipse(button, remove ? remove_fill : settings_fill);
+    const ActionHit hit{index, action};
+    if (hit == layer.action_hovered) {
+      auto state = ink;
+      state.alpha *= hit == layer.action_pressed ? 0.12F : 0.08F;
       canvas.fill_ellipse(button, state);
     }
-    if (size < 4) return;
-    const double d = size / 6;
-    canvas.stroke_line({x - d, y - d}, {x + d, y + d}, remove_ink, 2);
-    canvas.stroke_line({x + d, y - d}, {x - d, y + d}, remove_ink, 2);
+    if (remove) {
+      const double d = size / 6;
+      canvas.stroke_line({x - d, y - d}, {x + d, y + d}, ink, 2);
+      canvas.stroke_line({x + d, y - d}, {x - d, y + d}, ink, 2);
+    } else {
+      const double ring = size * 0.15;
+      canvas.stroke_arc({x - ring, y - ring, ring * 2, ring * 2}, {0, 1, 2}, ink);
+      for (int tooth = 0; tooth < 8; ++tooth) {
+        const double angle = tooth * std::numbers::pi / 4;
+        const double dx = std::cos(angle) * ring;
+        const double dy = std::sin(angle) * ring;
+        canvas.stroke_line({x + dx, y + dy}, {x + 1.55 * dx, y + 1.55 * dy}, ink, 2);
+      }
+    }
   };
   const auto paint = [&](size_t index) {
     const auto box = layer.bounds(index);
@@ -265,7 +314,8 @@ int draw(void* data, const plainroot_ui_rect_v1* area, const plainroot_ui_theme_
     const double handle = std::min({handle_size, box.width, box.height}) * 1.0;
     canvas.fill_rect({area->x + box.x + box.width - handle, area->y + box.y + box.height - handle,
                       handle, handle}, ink, 3);
-    paint_remove(index, box);
+    paint_action(index, box, Action::settings);
+    paint_action(index, box, Action::remove);
   };
   for (size_t i = 0; i < layer.widgets.size(); ++i)
     if (i != layer.selected) paint(i);
@@ -277,15 +327,24 @@ void quit(void* data) { plainroot_toolkit_application_quit(static_cast<plainroot
 
 void remove_selected(void* data, plainroot_toolkit_application*, plainroot_toolkit_window*, const char*) {
   auto& layer = *static_cast<Layer*>(data);
-  if (layer.selected != no_selection && !layer.drag && layer.remove_pressed == no_selection)
-    layer.remove_at(layer.selected);
+  if (!layer.dialog.open() && layer.selected != no_selection && !layer.drag &&
+      layer.action_pressed.index == no_selection) layer.remove_at(layer.selected);
+}
+
+void configure_selected(void* data, plainroot_toolkit_application*, plainroot_toolkit_window*, const char*) {
+  auto& layer = *static_cast<Layer*>(data);
+  if (layer.selected != no_selection && !layer.drag && layer.action_pressed.index == no_selection)
+    layer.configure_at(layer.selected);
 }
 
 void escape(void* data, plainroot_toolkit_application* app, plainroot_toolkit_window* window, const char*) {
   auto& layer = *static_cast<Layer*>(data);
-  if (layer.drag || layer.remove_pressed != no_selection) {
+  if (layer.dialog.open()) {
+    layer.dialog.dismiss();
+    plainroot_toolkit_window_request_redraw(window);
+  } else if (layer.drag || layer.action_pressed.index != no_selection) {
     layer.drag.reset();
-    layer.remove_pressed = no_selection;
+    layer.action_pressed = {};
     plainroot_toolkit_window_request_redraw(window);
   } else {
     plainroot_toolkit_application_quit(app);
@@ -295,6 +354,7 @@ void escape(void* data, plainroot_toolkit_application* app, plainroot_toolkit_wi
 
 void run_editor(const std::vector<Widget>& widgets, const std::string& selected,
                 const SavePlacement& save, const RemoveWidget& remove,
+                const ConfigureWidget& configure, std::atomic<bool>& dialog_or_restack,
                 const std::function<void()>& ready, std::stop_token stop) {
   std::array<char, 512> error{};
   std::vector<std::unique_ptr<Layer>> layers;
@@ -319,12 +379,14 @@ void run_editor(const std::vector<Widget>& widgets, const std::string& selected,
     if (initial != layer->widgets.end()) layer->selected = initial - layer->widgets.begin();
     layer->save = &save;
     layer->remove = &remove;
+    layer->configure = &configure;
+    layer->dialog_or_restack = &dialog_or_restack;
     layer->app = app.get();
     layer->rtl = plainroot_i18n_get_layout_direction_v1() == PLAINROOT_I18N_LAYOUT_DIRECTION_RTL;
     layer->context.reset(create_widget_ui_context());
     auto* root = plainroot_ui_box_create_v1(layer->context.get(), PLAINROOT_UI_AXIS_VERTICAL, 0.0F, 1.0F);
     const auto* name = tr("Desktop widget edit mode");
-    const auto* shortcut_hint = tr("Select a widget and press Delete to remove it.");
+    const auto* shortcut_hint = tr("Select a widget. Press F2 to open its settings or Delete to remove it.");
     if (!root || plainroot_ui_context_set_root_v1(layer->context.get(), root) != PLAINROOT_UI_RESULT_OK ||
         plainroot_ui_widget_set_accessible_name_v1(root, name, std::strlen(name)) != PLAINROOT_UI_RESULT_OK ||
         plainroot_ui_widget_set_accessible_description_v1(root, shortcut_hint,
@@ -354,6 +416,8 @@ void run_editor(const std::vector<Widget>& widgets, const std::string& selected,
          PLAINROOT_TOOLKIT_KEY_ESCAPE, 0, 0, escape, &saved},
         {sizeof(plainroot_toolkit_shortcut_v1), "remove-widget", tr("Remove widget"),
          PLAINROOT_TOOLKIT_KEY_DELETE, 0, 0, remove_selected, &saved},
+        {sizeof(plainroot_toolkit_shortcut_v1), "configure-widget", tr("Widget settings"),
+         PLAINROOT_TOOLKIT_KEY_F2, 0, 0, configure_selected, &saved},
     };
     if (plainroot_toolkit_window_set_shortcuts_v1(window, shortcuts, std::size(shortcuts)) !=
         PLAINROOT_TOOLKIT_RESULT_OK)

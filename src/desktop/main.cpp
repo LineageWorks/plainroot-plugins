@@ -120,6 +120,14 @@ void publish_placement(Child& child, const LayoutChanges& changes) {
   if (sent >= 0 || (errno != EINTR && errno != EAGAIN)) child.pending_bounds.reset();
 }
 
+void restart_child(Child& child) {
+  child.retry = Clock::now();
+  if (child.pid > 0 && !child.restarting) {
+    child.restarting = true;
+    (void)kill(child.pid, SIGTERM);
+  }
+}
+
 void stop_children(std::vector<Child>& children) {
   for (auto& child : children) {
     if (child.pid > 0) (void)kill(child.pid, SIGTERM);
@@ -200,6 +208,7 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
   if (ready && !bus) throw std::runtime_error(tr("Cannot connect to the session bus."));
   if (ready) ready();
   bool widgets_running = true;
+  bool restack_pending = false;
   int result = 0;
   while (!stopping) {
     const auto reflow = outputs_changed(outputs.get());
@@ -242,11 +251,7 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
         changes.widgets.try_emplace(widget.id, *widget.bounds_percent);
         if (child->output != widget.output) {
           child->output = widget.output;
-          child->retry = Clock::now();
-          if (child->pid > 0 && !child->restarting) {
-            child->restarting = true;
-            (void)kill(child->pid, SIGTERM);
-          }
+          restart_child(*child);
         }
       }
     }
@@ -260,13 +265,7 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
     const auto active_config = changes.config.string();
     bool new_surface = false;
     for (auto& child : children) {
-      if (*reflow) {
-        child.retry = Clock::now();
-        if (child.pid > 0 && !child.restarting) {
-          child.restarting = true;
-          (void)kill(child.pid, SIGTERM);
-        }
-      }
+      if (*reflow || changes.reconfigured.contains(child.id)) restart_child(child);
       if (child.pid > 0) {
         new_surface |= widget_surface_became_ready(child.placement);
         const auto status = waitpid(child.pid, nullptr, WNOHANG);
@@ -281,9 +280,13 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
         start(child, active_config);
       } else if (!child.restarting) publish_placement(child, changes);
     }
-    if (new_surface) {
-      try { edit.restack_editor(); }
-      catch (const std::exception& ex) { std::fprintf(stderr, "plainroot-pluginsd: %s\n", ex.what()); }
+    restack_pending |= new_surface;
+    if (restack_pending) {
+      try { restack_pending = !edit.restack_editor(); }
+      catch (const std::exception& ex) {
+        restack_pending = false;
+        std::fprintf(stderr, "plainroot-pluginsd: %s\n", ex.what());
+      }
     }
     std::this_thread::sleep_for(100ms);
   }

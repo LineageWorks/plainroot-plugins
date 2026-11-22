@@ -61,6 +61,38 @@ int main(int argc, char** argv) {
     require(moved_viz.id == "visualizer" && moved_viz.widgets.size() == preset.size() &&
             viz.output == "DP-2" && viz.bar_count == 24, "placing the singleton keeps its ID and settings");
 
+    auto settings_revision = original;
+    const auto configured = temporary.path / "settings/desktop.json";
+    auto clock_settings = clock;
+    clock_settings.time_format = "12h";
+    require(save_settings(argv[1], configured, settings_revision, clock_settings),
+            "editing the preset creates the user's layout");
+    require(!save_settings(configured, configured, settings_revision, clock_settings),
+            "saving unchanged settings does not rewrite the layout");
+    auto forecast = find_widget(preset, "weather");
+    forecast.location = "Test location";
+    forecast.latitude = -33.8688;
+    forecast.longitude = 151.2093;
+    require(save_settings(configured, configured, settings_revision, forecast), "save weather settings");
+    auto bars = find_widget(preset, "visualizer");
+    bars.bar_count = 32;
+    require(save_settings(configured, configured, settings_revision, bars), "save visualizer settings");
+    const auto settings = load_config(configured);
+    require(find_widget(settings, "clock").time_format == "12h" &&
+            resolve_bounds(find_widget(settings, "clock"), 1366, 768) == laptop,
+            "new clock format preserves placement");
+    const auto saved_forecast = find_widget(settings, "weather");
+    require(saved_forecast.location == forecast.location && saved_forecast.latitude == forecast.latitude &&
+            saved_forecast.longitude == forecast.longitude, "weather location round-trips");
+    require(find_widget(settings, "visualizer").bar_count == 32, "new bar count round-trips");
+    bars.bar_count = 1025;
+    try {
+      (void)save_settings(configured, configured, settings_revision, bars);
+      throw std::logic_error("invalid settings were saved");
+    } catch (const std::runtime_error&) {
+      require(read_layout(configured) == settings_revision, "invalid settings leave the file untouched");
+    }
+
     const auto legacy = temporary.path / "legacy.json";
     std::ofstream(legacy) << R"({"version":1,"widgets":[{"id":"old-clock",
       "plugin":"org.plainroot.clock","widget":"clock","output":"default",

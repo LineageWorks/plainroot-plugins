@@ -80,7 +80,11 @@ editor, Tab and Shift+Tab select widgets, the arrow keys move them, and
 Shift+arrow resizes. Click a widget's remove icon or select it and press Delete
 to save its removal from the desktop. The widget remains available in the
 panel picker. Removing the last widget exits edit mode. Escape cancels an
-active drag or exits edit mode.
+active drag or exits edit mode. Use the settings icon or select a widget and
+press F2 to open its configuration. Clock offers 12- and 24-hour display,
+Weather uses a location name and decimal latitude and longitude, and Sound
+visualizer supports 1 to 1024 bars. Save reloads the changed widget while
+preserving its placement. Cancel leaves its settings as they were.
 Open application windows stay above the editor. Work in the exposed desktop
 area to move or resize a widget.
 

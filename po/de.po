@@ -123,8 +123,65 @@ msgstr "Die Widget-Position konnte nicht gespeichert werden"
 msgid "Widget could not be removed"
 msgstr "Das Widget konnte nicht entfernt werden"
 
-msgid "Select a widget and press Delete to remove it."
-msgstr "Wähle ein Widget aus und drücke Entf, um es zu entfernen."
-
 msgid "Remove widget"
 msgstr "Widget entfernen"
+
+msgid "Widget settings"
+msgstr "Widget-Einstellungen"
+
+msgid "Clock settings"
+msgstr "Uhreinstellungen"
+
+msgid "Weather settings"
+msgstr "Wettereinstellungen"
+
+msgid "Sound visualizer settings"
+msgstr "Audio-Visualisierung"
+
+msgid "Time format"
+msgstr "Zeitformat"
+
+msgid "12-hour"
+msgstr "12 Stunden"
+
+msgid "24-hour"
+msgstr "24 Stunden"
+
+msgid "Location name"
+msgstr "Ortsname"
+
+msgid "Latitude"
+msgstr "Breitengrad"
+
+msgid "Longitude"
+msgstr "Längengrad"
+
+msgid "Number of bars"
+msgstr "Anzahl der Balken"
+
+msgid "Cancel"
+msgstr "Abbrechen"
+
+msgid "Save"
+msgstr "Speichern"
+
+msgid "Enter a location name."
+msgstr "Gib einen Ortsnamen ein."
+
+msgid "Enter a latitude from −90 to 90."
+msgstr "Gib einen Breitengrad zwischen −90 und 90 ein."
+
+msgid "Enter a longitude from −180 to 180."
+msgstr "Gib einen Längengrad zwischen −180 und 180 ein."
+
+msgid "Enter a whole number from 1 to 1024."
+msgstr "Gib eine ganze Zahl zwischen 1 und 1024 ein."
+
+msgid "Could not open widget settings"
+msgstr "Die Widget-Einstellungen konnten nicht geöffnet werden"
+
+msgid "Could not save widget settings"
+msgstr "Die Widget-Einstellungen konnten nicht gespeichert werden"
+
+msgid "Select a widget. Press F2 to open its settings or Delete to remove it."
+msgstr "Wähle ein Widget aus. Drücke F2 für die Einstellungen oder Entf, um es zu entfernen."

@@ -47,7 +47,8 @@ void EditSession::start_editor(const std::vector<Widget>& widgets, const std::st
     bool started = false;
     try {
       run_editor(snapshot, selected, [this](const auto& id, auto bounds) { save(id, bounds); },
-                 [this](const auto& id) { return remove(id); }, [&] {
+                 [this](const auto& id) { return remove(id); },
+                 [this](const auto& widget) { configure(widget); }, dialog_or_restack_, [&] {
         started = true;
         enabled_ = true;
         startup.set_value();
@@ -95,10 +96,18 @@ void EditSession::place_widget(uint32_t type, const std::string& output) {
   }
 }
 
-void EditSession::restack_editor() {
-  if (!enabled()) return;
-  set_enabled(false);
-  start_editor(widgets_, selected_);
+bool EditSession::restack_editor() {
+  if (!enabled()) return true;
+  if (dialog_or_restack_.exchange(true)) return false;
+  try {
+    set_enabled(false);
+    start_editor(widgets_, selected_);
+  } catch (...) {
+    dialog_or_restack_ = false;
+    throw;
+  }
+  dialog_or_restack_ = false;
+  return true;
 }
 
 void EditSession::set_widgets_enabled(bool enabled) {
@@ -130,14 +139,39 @@ bool EditSession::remove(const std::string& id) {
   removed_.swap(pending);
   placed_.erase(id);
   modified_.erase(id);
+  reconfigured_.erase(id);
   if (selected_ == id) selected_.clear();
   return widgets_.empty();
+}
+
+void EditSession::configure(const Widget& settings) {
+  std::lock_guard lock(mutex_);
+  auto widget = std::find_if(widgets_.begin(), widgets_.end(),
+                             [&](const auto& item) { return item.id == settings.id; });
+  if (widget == widgets_.end() || widget->kind != settings.kind)
+    throw std::runtime_error("unknown widget instance: " + settings.id);
+  auto updated = *widget;
+  updated.time_format = settings.time_format;
+  updated.location = settings.location;
+  updated.latitude = settings.latitude;
+  updated.longitude = settings.longitude;
+  updated.bar_count = settings.bar_count;
+  auto saved_path = destination_;
+  auto pending = reconfigured_;
+  auto selected = widget->id;
+  pending.insert(selected);
+  if (!save_settings(config_, destination_, revision_, updated)) return;
+  config_.swap(saved_path);
+  *widget = std::move(updated);
+  reconfigured_.swap(pending);
+  selected_.swap(selected);
 }
 
 LayoutChanges EditSession::take_changes() {
   std::lock_guard lock(mutex_);
   return {config_, std::exchange(modified_, {}),
-          std::exchange(placed_, {}), std::exchange(removed_, {})};
+          std::exchange(placed_, {}), std::exchange(removed_, {}),
+          std::exchange(reconfigured_, {})};
 }
 
 namespace {

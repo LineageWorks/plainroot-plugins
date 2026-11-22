@@ -46,7 +46,7 @@ fs::path distributed_data() {
   return source;
 }
 
-std::string field(json_t* node, const char* key) {
+std::string field(const json_t* node, const char* key) {
   auto* value = json_object_get(node, key);
   const char* string = json_string_value(value);
   if (string == nullptr || json_string_length(value) == 0 ||
@@ -56,7 +56,7 @@ std::string field(json_t* node, const char* key) {
   return string;
 }
 
-int integer(json_t* node, const char* key, int minimum, int maximum) {
+int integer(const json_t* node, const char* key, int minimum, int maximum) {
   auto* value = json_object_get(node, key);
   const auto number = json_integer_value(value);
   if (!json_is_integer(value) || number < minimum || number > maximum)
@@ -64,7 +64,7 @@ int integer(json_t* node, const char* key, int minimum, int maximum) {
   return static_cast<int>(number);
 }
 
-double coordinate(json_t* node, const char* key, double limit) {
+double coordinate(const json_t* node, const char* key, double limit) {
   auto* value = json_object_get(node, key);
   const double number = json_number_value(value);
   if (!json_is_number(value) || !std::isfinite(number) || std::abs(number) > limit)
@@ -148,6 +148,24 @@ std::string read_layout(const fs::path& path) {
 
 constexpr size_t max_widgets = 16;
 
+static void read_settings(Widget& widget, const json_t* settings) {
+  switch (widget.kind) {
+    case Kind::clock:
+      widget.time_format = field(settings, "time_format");
+      if (widget.time_format != "24h" && widget.time_format != "12h")
+        throw std::runtime_error("time_format must be 24h or 12h");
+      break;
+    case Kind::weather:
+      widget.location = field(settings, "location");
+      widget.latitude = coordinate(settings, "latitude", 90.0);
+      widget.longitude = coordinate(settings, "longitude", 180.0);
+      break;
+    case Kind::visualizer:
+      widget.bar_count = integer(settings, "bar_count", 1, 1024);
+      break;
+  }
+}
+
 static std::vector<Widget> parse_widgets(json_t* root) {
   integer(root, "version", 1, 1);
   const auto* entries = json_object_get(root, "widgets");
@@ -183,24 +201,11 @@ static std::vector<Widget> parse_widgets(json_t* root) {
       widget.legacy_bounds = {integer(legacy, "x", 0, 16384), integer(legacy, "y", 0, 16384),
                               integer(legacy, "width", 32, 16384), integer(legacy, "height", 32, 16384)};
     }
-    auto* settings = json_object_get(entry, "settings");
-    switch (widget.kind) {
-      case Kind::clock:
-        widget.time_format = field(settings, "time_format");
-        if (widget.time_format != "24h" && widget.time_format != "12h")
-          throw std::runtime_error("time_format must be 24h or 12h");
-        break;
-      case Kind::weather:
-        widget.location = field(settings, "location");
-        widget.latitude = coordinate(settings, "latitude", 90.0);
-        widget.longitude = coordinate(settings, "longitude", 180.0);
-        break;
-      case Kind::visualizer:
-        if (visualizer_added) throw std::runtime_error("only one visualizer instance is supported");
-        visualizer_added = true;
-        widget.bar_count = integer(settings, "bar_count", 1, 1024);
-        break;
+    if (widget.kind == Kind::visualizer) {
+      if (visualizer_added) throw std::runtime_error("only one visualizer instance is supported");
+      visualizer_added = true;
     }
+    read_settings(widget, json_object_get(entry, "settings"));
     load_manifest(*package, widget);
     widgets.push_back(std::move(widget));
   }
@@ -358,6 +363,41 @@ void save_layout(const fs::path& source, const fs::path& destination, std::strin
       writer.write(updated) != PLAINROOT_CORE_FS_OK || writer.commit() != PLAINROOT_CORE_FS_OK)
     throw std::runtime_error("unable to save desktop configuration: " + destination.string());
   revision = std::move(updated);
+}
+
+bool save_settings(const fs::path& source, const fs::path& destination,
+                   std::string& revision, const Widget& widget) {
+  const auto root = parse_layout(revision);
+  auto* entries = json_object_get(root.get(), "widgets");
+  size_t index;
+  json_t* entry;
+  json_array_foreach(entries, index, entry) {
+    if (field(entry, "id") != widget.id) continue;
+    auto* settings = json_object_get(entry, "settings");
+    const Json previous(json_deep_copy(settings), json_decref);
+    Json values(nullptr, json_decref);
+    switch (widget.kind) {
+      case Kind::clock:
+        values.reset(json_pack("{s:s}", "time_format", widget.time_format.c_str()));
+        break;
+      case Kind::weather:
+        values.reset(json_pack("{s:s%,s:f,s:f}", "location", widget.location.data(),
+                              widget.location.size(), "latitude", widget.latitude,
+                              "longitude", widget.longitude));
+        break;
+      case Kind::visualizer:
+        values.reset(json_pack("{s:i}", "bar_count", widget.bar_count));
+        break;
+    }
+    if (!previous || !values || json_object_update(settings, values.get()) != 0)
+      throw std::runtime_error("unable to write widget settings");
+    auto validated = widget;
+    read_settings(validated, settings);
+    if (json_equal(previous.get(), settings)) return false;
+    save_layout(source, destination, revision, serialize_layout(root.get()));
+    return true;
+  }
+  throw std::runtime_error("unknown widget instance: " + widget.id);
 }
 
 void save_removal(const fs::path& source, const fs::path& destination, std::string& revision,
