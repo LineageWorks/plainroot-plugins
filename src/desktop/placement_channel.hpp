@@ -4,6 +4,7 @@
 #include "weather.hpp"
 
 #include <cerrno>
+#include <climits>
 #include <cstdint>
 #include <sys/socket.h>
 #include <type_traits>
@@ -54,6 +55,20 @@ inline std::optional<BoundsPercent> receive_placement(int fd) {
   const auto update = receive_widget_updates(fd);
   if (update.changes & WidgetUpdate::placement_changed) return update.bounds;
   return std::nullopt;
+}
+
+/* Clock package workers reconcile multiple instances from the saved layout.
+ * Their channel carries the path of the latest committed configuration. */
+inline std::optional<std::filesystem::path> receive_clock_layout(int fd) {
+  std::optional<std::filesystem::path> latest;
+  char path[PATH_MAX];
+  for (;;) {
+    const auto size = recv(fd, path, sizeof(path), MSG_DONTWAIT | MSG_TRUNC);
+    if (size < 0 && errno == EINTR) continue;
+    if (size <= 0) break;
+    if (size < static_cast<ssize_t>(sizeof(path))) latest.emplace(path, path + size);
+  }
+  return latest;
 }
 
 }

@@ -2,8 +2,9 @@
 
 `plainroot-pluginsd` launches the bundled Clock, Weather, and Sound Visualizer
 widgets in a Wayland session with layer-shell support. Each package registers
-its Lua service and widget in `plugin.lua`. The host supervises a separate
-worker for each configured widget instance.
+its Lua service and widget in `plugin.lua`. Clock instances share a worker
+and minute timer. Weather and the audio visualizer use separate rendering
+workers.
 
 ## Desktop preset
 
@@ -86,8 +87,8 @@ panel picker. Removing the last widget exits edit mode. Escape cancels an
 active drag or exits edit mode. Use the settings icon or select a widget and
 press F2 to open its configuration. Clock offers 12- and 24-hour display,
 Weather uses a location name and decimal latitude and longitude, and Sound
-visualizer supports 1 to 1024 bars. Save reloads the changed widget while
-preserving its placement. Cancel leaves its settings as they were.
+visualizer supports 1 to 1024 bars. Save updates the changed widget and
+preserves its placement. Cancel leaves its settings as they were.
 On Hyprland with Lua IPC, the editor opens an empty special workspace on
 the editing display and holds workspace navigation there. Select **Exit Edit**
 in the panel to return to the previous workspace. The compositor also
@@ -115,6 +116,9 @@ PLAINROOT_DEBUG_SKIP_WALLPAPERD=1 PLAINROOT_DEBUG_EXIT_SESSION_ON_APP_EXIT=1 \
   ./scripts/debug-session.sh --laptop -- \
   python3 -B plainroot-plugins/tests/visualizer_activity_live.py build
 ```
+
+Append `--measure-seconds 16 --include-preset` for a separate CPU and memory
+sample with WAV playback at both bar densities and with the desktop preset.
 
 The overlay uses the private built-in visualizer and C adapter described in
 [Legacy visualizer plugin ABI](docs/plugin-abi.md). Desktop widget development
@@ -146,5 +150,22 @@ workspace. For live verification, use an isolated Wayland and Settingsd
 session. Change the source, view, and output through the CLI, toggle the
 overlay, and restart it. Check pointer pass-through, audio recovery, and
 wallpaper continuity during the overlay restart.
+
+## Widget performance checks
+
+Use the desktop debug session after building the workspace. The benchmark
+records one-core CPU percentage, PSS, per-thread context switches, output
+modes, and mapped layers. Add `--monitors 2` to repeat with a second output.
+Run with `--frames` separately to count presents with tracing enabled.
+
+```sh
+PLAINROOT_DEBUG_SKIP_WALLPAPERD=1 PLAINROOT_DEBUG_EXIT_SESSION_ON_APP_EXIT=1 \
+  ./scripts/debug-session.sh --laptop -- \
+  python3 -B plainroot-plugins/tests/widget_performance_live.py build
+
+PLAINROOT_DEBUG_SKIP_WALLPAPERD=1 PLAINROOT_DEBUG_EXIT_SESSION_ON_APP_EXIT=1 \
+  ./scripts/debug-session.sh --laptop -- \
+  python3 -B plainroot-plugins/tests/clock_group_live_test.py build
+```
 
 Licensed under GPL-3.0-or-later. See [LICENSE](LICENSE).

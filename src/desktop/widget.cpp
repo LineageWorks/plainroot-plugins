@@ -19,6 +19,8 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <functional>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <string_view>
@@ -76,27 +78,44 @@ struct Resources {
   plainroot_toolkit_lua_view* view = nullptr;
   plainroot_toolkit_application* app = nullptr;
   plainroot_toolkit_window* window = nullptr;
+  int placement_fd = -1;
 
   ~Resources() {
     Error ignored{};
     if (view) plainroot_toolkit_lua_view_destroy_v1(view, ignored.data(), ignored.size());
     if (window) plainroot_toolkit_window_destroy(window);
-    if (app) plainroot_toolkit_application_destroy(app);
+    if (app && context) plainroot_toolkit_application_unfollow_active_theme_v1(app, context);
     if (context) plainroot_ui_context_destroy(context);
   }
 };
 
+using Application = std::unique_ptr<plainroot_toolkit_application,
+    decltype(&plainroot_toolkit_application_destroy)>;
+using Fonts = std::unique_ptr<plainroot_toolkit_font_set,
+    decltype(&plainroot_toolkit_font_set_destroy)>;
+
+Application create_application(std::uint32_t flags = 0) {
+  Error error{};
+  plainroot_toolkit_application_options_v1 options{};
+  options.struct_size = sizeof(options);
+  options.flags = flags;
+  Application app(plainroot_toolkit_application_create_v1(&options, error.data(), error.size()),
+                  plainroot_toolkit_application_destroy);
+  if (!app) throw std::runtime_error(error.data());
+  return app;
 }
 
-plainroot_ui_context* create_widget_ui_context() {
-  const auto* lang = plainroot_i18n_language_tag_v1();
+Fonts resolve_widget_fonts() {
   plainroot_toolkit_font_resolver_options_v1 resolver{};
   resolver.struct_size = sizeof(resolver);
-  resolver.language = lang;
-  std::unique_ptr<plainroot_toolkit_font_set, decltype(&plainroot_toolkit_font_set_destroy)>
-      fonts(plainroot_toolkit_font_set_create_v1(&resolver), plainroot_toolkit_font_set_destroy);
+  resolver.language = plainroot_i18n_language_tag_v1();
+  Fonts fonts(plainroot_toolkit_font_set_create_v1(&resolver), plainroot_toolkit_font_set_destroy);
   if (!fonts) throw std::runtime_error("unable to resolve widget fonts");
+  return fonts;
+}
 
+plainroot_ui_context* make_widget_ui_context(const plainroot_toolkit_font_set* fonts) {
+  const auto* lang = plainroot_i18n_language_tag_v1();
   plainroot_ui_theme_v3 theme{};
   theme.struct_size = sizeof(theme);
   if (plainroot_ui_theme_default_v3(PLAINROOT_UI_THEME_DARK, &theme) != PLAINROOT_UI_RESULT_OK)
@@ -114,14 +133,14 @@ plainroot_ui_context* create_widget_ui_context() {
   base.language = lang;
   base.text_direction = plainroot_i18n_get_layout_direction_for_tag_v1(lang) ==
       PLAINROOT_I18N_LAYOUT_DIRECTION_RTL ? PLAINROOT_UI_TEXT_RTL : PLAINROOT_UI_TEXT_LTR;
-  auto* context = plainroot_toolkit_ui_context_create_with_fonts_v1(fonts.get(), &options);
+  auto* context = plainroot_toolkit_ui_context_create_with_fonts_v1(fonts, &options);
   if (!context) throw std::runtime_error("unable to create widget UI");
   return context;
 }
 
-namespace {
-void build_view(const Widget& widget, Resources& resources) {
-  resources.context = create_widget_ui_context();
+void build_view(const Widget& widget, Resources& resources,
+                const plainroot_toolkit_font_set* fonts = nullptr) {
+  resources.context = fonts ? make_widget_ui_context(fonts) : create_widget_ui_context();
   auto* panel = plainroot_ui_box_create_v1(resources.context, PLAINROOT_UI_AXIS_VERTICAL, 0.0F, 1.0F);
   if (!panel || plainroot_ui_context_set_root_v1(resources.context, panel) != PLAINROOT_UI_RESULT_OK)
     throw std::runtime_error("unable to attach widget root");
@@ -136,6 +155,11 @@ void build_view(const Widget& widget, Resources& resources) {
     throw std::runtime_error(error.data());
 }
 
+}
+
+plainroot_ui_context* create_widget_ui_context() {
+  const auto fonts = resolve_widget_fonts();
+  return make_widget_ui_context(fonts.get());
 }
 
 plainroot_toolkit_output_v1 output_for(plainroot_toolkit_application* app,
@@ -166,6 +190,23 @@ void apply(plainroot_toolkit_lua_view* view, const Bindings& bindings) {
         PLAINROOT_TOOLKIT_LUA_RESULT_OK)
       throw std::runtime_error(error.data());
   }
+}
+
+void update_bindings(Resources& resources, Bindings& previous, Bindings bindings) {
+  if (bindings == previous) return;
+  apply(resources.view, bindings);
+  previous = std::move(bindings);
+  plainroot_toolkit_window_request_redraw(resources.window);
+}
+
+bool set_widget_bounds(Resources& resources, Bounds& previous, Bounds bounds) {
+  if (bounds == previous) return true;
+  const int32_t margins[]{bounds.y, 0, 0, bounds.x};
+  if (plainroot_toolkit_layer_window_set_bounds_v1(resources.window,
+          bounds.width, bounds.height, margins) != PLAINROOT_TOOLKIT_RESULT_OK)
+    return false;
+  previous = bounds;
+  return true;
 }
 
 struct PublishedState {
@@ -216,20 +257,11 @@ struct PlacementWatch {
     if (update.changes & WidgetUpdate::placement_changed) {
       widget.bounds_percent = update.bounds;
       const auto next = resolve_bounds(widget, width, height);
-      if (next != bounds) {
-        const int32_t margins[]{next.y, 0, 0, next.x};
-        if (plainroot_toolkit_layer_window_set_bounds_v1(resources.window,
-                next.width, next.height, margins) == PLAINROOT_TOOLKIT_RESULT_OK)
-          bounds = next;
-      }
+      (void)set_widget_bounds(resources, bounds, next);
     }
     if (widget.kind == Kind::weather && (update.changes & WidgetUpdate::forecast_changed)) {
-      auto bindings = evaluate_service(widget.service_script, weather_input(widget, update.forecast));
-      if (bindings != forecast_bindings) {
-        apply(resources.view, bindings);
-        forecast_bindings = std::move(bindings);
-        plainroot_toolkit_window_request_redraw(resources.window);
-      }
+      update_bindings(resources, forecast_bindings,
+                      evaluate_service(widget.service_script, weather_input(widget, update.forecast)));
     }
   }
 
@@ -253,9 +285,8 @@ struct PlacementWatch {
 };
 
 struct ClockWatch {
-  Resources& resources;
-  const Widget& widget;
-  Bindings previous;
+  plainroot_toolkit_application* app;
+  std::function<void(const std::tm&)> update;
   int timer_fd = -1;
   int timezone_fd = -1;
   Watch timer, timezone;
@@ -269,12 +300,7 @@ struct ClockWatch {
     tzset();
     const auto now = std::time(nullptr);
     const auto local = local_time(now);
-    auto next = clock_state(widget, local);
-    if (next != previous) {
-      apply(resources.view, next);
-      previous = std::move(next);
-      plainroot_toolkit_window_request_redraw(resources.window);
-    }
+    update(local);
     itimerspec at_minute{};
     at_minute.it_value.tv_sec = now + std::max(1, 60 - local.tm_sec);
     if (timerfd_settime(timer_fd, TFD_TIMER_ABSTIME | TFD_TIMER_CANCEL_ON_SET,
@@ -287,8 +313,8 @@ struct ClockWatch {
       refresh();
       return G_SOURCE_CONTINUE;
     } catch (const std::exception& error) {
-      std::fprintf(stderr, "plainroot-pluginsd: %s: %s\n", widget.id.c_str(), error.what());
-      plainroot_toolkit_application_quit(resources.app);
+      std::fprintf(stderr, "plainroot-pluginsd: %s\n", error.what());
+      plainroot_toolkit_application_quit(app);
       return G_SOURCE_REMOVE;
     }
   }
@@ -300,7 +326,7 @@ struct ClockWatch {
     if (bytes == sizeof(elapsed) || (bytes < 0 && errno == ECANCELED))
       return watch.refresh_or_quit();
     if (flags & (G_IO_ERR | G_IO_HUP | G_IO_NVAL)) {
-      plainroot_toolkit_application_quit(watch.resources.app);
+      plainroot_toolkit_application_quit(watch.app);
       return G_SOURCE_REMOVE;
     }
     return G_SOURCE_CONTINUE;
@@ -350,12 +376,167 @@ void run_weather_updates(Resources& resources, const Widget& widget, std::stop_t
   }
 }
 
+void create_surface(const Widget& widget, Resources& resources,
+                    const plainroot_toolkit_output_v1& output, Bounds bounds) {
+  Error error{};
+  const std::string surface = "org.plainroot.Plugins." + widget.id;
+  plainroot_toolkit_layer_window_options_v1 options{};
+  options.struct_size = sizeof(options);
+  options.output_id = output.output_id;
+  options.namespace_name = surface.c_str();
+  options.layer = PLAINROOT_TOOLKIT_LAYER_BOTTOM;
+  options.anchors = PLAINROOT_TOOLKIT_LAYER_ANCHOR_TOP | PLAINROOT_TOOLKIT_LAYER_ANCHOR_LEFT;
+  options.exclusive_zone = -1;
+  options.width = bounds.width;
+  options.height = bounds.height;
+  options.margins[0] = bounds.y;
+  options.margins[3] = bounds.x;
+  options.ui_context = resources.context;
+  options.clear_color[0] = 0.09F;
+  options.clear_color[1] = 0.09F;
+  options.clear_color[2] = 0.11F;
+  options.clear_color[3] = 1.0F;
+  options.keyboard_interactivity = widget.kind == Kind::weather
+      ? PLAINROOT_TOOLKIT_LAYER_KEYBOARD_ON_DEMAND : PLAINROOT_TOOLKIT_LAYER_KEYBOARD_NONE;
+  if (plainroot_toolkit_window_create_layer_v1(resources.app, &options, nullptr, nullptr,
+       &resources.window, error.data(), error.size()) != PLAINROOT_TOOLKIT_RESULT_OK)
+    throw std::runtime_error(error.data());
+
+  if (resources.placement_fd >= 0 && plainroot_toolkit_window_set_ready_callback_v1(
+          resources.window, [](void* data, plainroot_toolkit_window*) {
+            report_widget_surface_ready(*static_cast<int*>(data));
+          }, &resources.placement_fd) != PLAINROOT_TOOLKIT_RESULT_OK)
+    throw std::runtime_error("unable to observe widget surface readiness");
+}
+
 Bindings initial_state(const Widget& widget) {
   if (widget.kind == Kind::clock) return clock_state(widget, local_time(std::time(nullptr)));
   auto inputs = weather_input(widget, {});
   inputs["status"] = tr("Loading forecast…");
   return evaluate_service(widget.service_script, inputs);
 }
+
+struct ClockWindow {
+  Resources resources;
+  Widget widget;
+  Bounds bounds;
+  std::uint32_t output_id = 0;
+  Bindings bindings;
+};
+
+class ClockWindows {
+ public:
+  ClockWindows(plainroot_toolkit_application* app, int channel, std::vector<Widget> layout)
+      : app_(app), channel_(channel), layout_(std::move(layout)) {}
+  ~ClockWindows() { if (retire_source_ != 0) g_source_remove(retire_source_); }
+
+  void start() {
+    reconcile();
+    if (channel_ >= 0) layout_watch_.attach(channel_, layout_ready, this);
+    if (plainroot_toolkit_application_set_outputs_changed_callback_v1(app_,
+            [](void* data, plainroot_toolkit_application*) {
+              static_cast<ClockWindows*>(data)->reconcile();
+            }, this) != PLAINROOT_TOOLKIT_RESULT_OK)
+      throw std::runtime_error("unable to watch clock outputs");
+  }
+
+  void refresh(const std::tm& local) {
+    for (auto& [id, entry] : windows_) {
+      (void)id;
+      update_bindings(entry->resources, entry->bindings, clock_state(entry->widget, local));
+    }
+  }
+
+ private:
+  void reconcile() {
+    for (auto it = windows_.begin(); it != windows_.end();) {
+      const auto next = std::ranges::find_if(layout_, [&](const Widget& widget) {
+        return widget.kind == Kind::clock && widget.id == it->first;
+      });
+      const auto output = next == layout_.end() ? plainroot_toolkit_output_v1{} : output_for(app_, *next);
+      if (!output.struct_size || output.output_id != it->second->output_id ||
+          next->widget_script != it->second->widget.widget_script) {
+        retire(std::move(it->second));
+        it = windows_.erase(it);
+      } else {
+        ++it;
+      }
+    }
+    const auto local = local_time(std::time(nullptr));
+    for (const auto& widget : layout_) {
+      if (widget.kind != Kind::clock) continue;
+      const auto output = output_for(app_, widget);
+      if (!output.struct_size) continue;
+      const auto bounds = resolve_bounds(widget, output.width_logical, output.height_logical);
+      if (const auto found = windows_.find(widget.id); found != windows_.end()) {
+        auto& entry = *found->second;
+        (void)set_widget_bounds(entry.resources, entry.bounds, bounds);
+        if (widget.time_format != entry.widget.time_format ||
+            widget.service_script != entry.widget.service_script)
+          update_bindings(entry.resources, entry.bindings, clock_state(widget, local));
+        entry.widget = widget;
+        continue;
+      }
+      if (!fonts_) fonts_ = resolve_widget_fonts();
+      auto entry = std::make_unique<ClockWindow>();
+      entry->widget = widget;
+      entry->output_id = output.output_id;
+      entry->bounds = bounds;
+      entry->resources.app = app_;
+      entry->resources.placement_fd = channel_;
+      build_view(widget, entry->resources, fonts_.get());
+      entry->bindings = clock_state(widget, local);
+      apply(entry->resources.view, entry->bindings);
+      create_surface(widget, entry->resources, output, bounds);
+      windows_.emplace(widget.id, std::move(entry));
+    }
+    if (windows_.empty()) fonts_.reset();
+  }
+
+  void retire(std::unique_ptr<ClockWindow> entry) {
+    if (plainroot_toolkit_window_destroy(entry->resources.window) != PLAINROOT_TOOLKIT_RESULT_OK)
+      throw std::runtime_error("unable to retire clock window");
+    entry->resources.window = nullptr;
+    // Toolkit can defer window destruction until this event dispatch ends.
+    // Keep the view and its context alive through that destruction.
+    retired_.push_back(std::move(entry));
+    if (retire_source_ == 0)
+      retire_source_ = g_idle_add_full(G_PRIORITY_DEFAULT, [](void* data) -> gboolean {
+        auto& clocks = *static_cast<ClockWindows*>(data);
+        clocks.retired_.clear();
+        clocks.retire_source_ = 0;
+        return G_SOURCE_REMOVE;
+      }, this, nullptr);
+  }
+
+  static gboolean layout_ready(int fd, GIOCondition flags, void* data) noexcept {
+    auto& clocks = *static_cast<ClockWindows*>(data);
+    if (flags & (G_IO_ERR | G_IO_HUP | G_IO_NVAL)) {
+      plainroot_toolkit_application_quit(clocks.app_);
+      return G_SOURCE_REMOVE;
+    }
+    try {
+      if (const auto config = receive_clock_layout(fd)) {
+        clocks.layout_ = load_config(*config);
+        clocks.reconcile();
+      }
+    } catch (const std::exception& error) {
+      std::fprintf(stderr, "plainroot-pluginsd: %s\n", error.what());
+      plainroot_toolkit_application_quit(clocks.app_);
+      return G_SOURCE_REMOVE;
+    }
+    return G_SOURCE_CONTINUE;
+  }
+
+  plainroot_toolkit_application* app_;
+  int channel_;
+  std::vector<Widget> layout_;
+  Fonts fonts_{nullptr, plainroot_toolkit_font_set_destroy};
+  std::map<std::string, std::unique_ptr<ClockWindow>> windows_;
+  std::vector<std::unique_ptr<ClockWindow>> retired_;
+  Watch layout_watch_;
+  guint retire_source_ = 0;
+};
 }
 
 void initialize_locale() {
@@ -400,60 +581,45 @@ void check_widget(const Widget& widget) {
 
 int run_widget(const Widget& widget, int placement_fd) {
   if (widget.kind == Kind::visualizer) throw std::runtime_error("visualizer requires its overlay worker");
+  auto application = create_application();
   Resources resources;
+  resources.app = application.get();
   build_view(widget, resources);
   auto initial = initial_state(widget);
   apply(resources.view, initial);
 
-  Error error{};
-  plainroot_toolkit_application_options_v1 application{};
-  application.struct_size = sizeof(application);
-  resources.app = plainroot_toolkit_application_create_v1(&application, error.data(), error.size());
-  if (!resources.app) throw std::runtime_error(error.data());
-
   const auto output = output_for(resources.app, widget);
   if (!output.struct_size) throw std::runtime_error("widget output is unavailable: " + widget.output);
   const auto bounds = resolve_bounds(widget, output.width_logical, output.height_logical);
-  const std::string surface = "org.plainroot.Plugins." + widget.id;
-  plainroot_toolkit_layer_window_options_v1 options{};
-  options.struct_size = sizeof(options);
-  options.output_id = output.output_id;
-  options.namespace_name = surface.c_str();
-  options.layer = PLAINROOT_TOOLKIT_LAYER_BOTTOM;
-  options.anchors = PLAINROOT_TOOLKIT_LAYER_ANCHOR_TOP | PLAINROOT_TOOLKIT_LAYER_ANCHOR_LEFT;
-  options.exclusive_zone = -1;
-  options.width = bounds.width;
-  options.height = bounds.height;
-  options.margins[0] = bounds.y;
-  options.margins[3] = bounds.x;
-  options.ui_context = resources.context;
-  options.clear_color[0] = 0.09F;
-  options.clear_color[1] = 0.09F;
-  options.clear_color[2] = 0.11F;
-  options.clear_color[3] = 1.0F;
-  options.keyboard_interactivity = widget.kind == Kind::weather
-      ? PLAINROOT_TOOLKIT_LAYER_KEYBOARD_ON_DEMAND : PLAINROOT_TOOLKIT_LAYER_KEYBOARD_NONE;
-  if (plainroot_toolkit_window_create_layer_v1(resources.app, &options, nullptr, nullptr,
-       &resources.window, error.data(), error.size()) != PLAINROOT_TOOLKIT_RESULT_OK)
-    throw std::runtime_error(error.data());
-
-  if (placement_fd >= 0 && plainroot_toolkit_window_set_ready_callback_v1(
-          resources.window, [](void* data, plainroot_toolkit_window*) {
-            report_widget_surface_ready(*static_cast<int*>(data));
-          }, &placement_fd) != PLAINROOT_TOOLKIT_RESULT_OK)
-    throw std::runtime_error("unable to observe widget surface readiness");
-
+  resources.placement_fd = placement_fd;
+  create_surface(widget, resources, output, bounds);
+  Error error{};
   PlacementWatch placement{resources, widget, static_cast<int>(output.width_logical),
                            static_cast<int>(output.height_logical), bounds,
                            widget.kind == Kind::weather ? initial : Bindings{}, {}};
   if (placement_fd >= 0)
     placement.channel.attach(placement_fd, PlacementWatch::ready, &placement);
-  ClockWatch clock{resources, widget, std::move(initial), -1, -1, {}, {}};
+  ClockWatch clock{resources.app, [&](const auto& local) {
+    update_bindings(resources, initial, clock_state(widget, local));
+  }, -1, -1, {}, {}};
   std::jthread updates;
   if (widget.kind == Kind::clock) clock.start();
   else if (placement_fd < 0)
     updates = std::jthread([&](std::stop_token stop) { run_weather_updates(resources, widget, stop); });
   const auto result = plainroot_toolkit_application_run_v1(resources.app, error.data(), error.size());
+  if (result != PLAINROOT_TOOLKIT_RESULT_OK) throw std::runtime_error(error.data());
+  return 0;
+}
+
+int run_clock_widgets(const std::vector<Widget>& widgets, int placement_fd) {
+  auto application = create_application(PLAINROOT_TOOLKIT_APPLICATION_KEEP_ALIVE);
+  ClockWindows clocks(application.get(), placement_fd, widgets);
+  clocks.start();
+  ClockWatch timer{application.get(), [&clocks](const auto& local) { clocks.refresh(local); },
+                   -1, -1, {}, {}};
+  timer.start();
+  Error error{};
+  const auto result = plainroot_toolkit_application_run_v1(application.get(), error.data(), error.size());
   if (result != PLAINROOT_TOOLKIT_RESULT_OK) throw std::runtime_error(error.data());
   return 0;
 }

@@ -90,10 +90,16 @@ def main():
             call("SetEditMode", "true")
             wait_for(stacked, "editor did not open above the workers")
             old_clock = pid(clock)
+            clock_box = preset["widgets"][0]["bounds"]
+            x, y, w, h = (clock_box[name] for name in ("x", "y", "width", "height"))
+            time_area = (x + 6, y + h // 2, x + w - 6, y + h - 6)
+            before_time = screenshot(output).crop(time_area).tobytes()
             open_gear(0)
             key("right" if rtl else "left", "tab", "tab", "enter")
             wait_for(lambda: settings(0)["time_format"] == "12h", "Clock format did not save")
-            wait_for_reload(clock, old_clock)
+            wait_for(lambda: stacked() and screenshot(output).crop(time_area).tobytes() != before_time,
+                     "Clock format did not redraw")
+            assert pid(clock) == old_clock, "Clock format change restarted its package worker"
 
             desktop = sample_modal_pixel()
             click(120, 107)

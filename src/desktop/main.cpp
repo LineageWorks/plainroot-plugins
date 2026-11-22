@@ -90,17 +90,21 @@ struct Child {
   Child(std::string program, const Widget& widget)
       : executable(std::move(program)), id(widget.id), output(widget.output),
         forecast_key(widget.kind == Kind::weather ? forecast_url(widget) : "") {}
+  explicit Child(std::string program)
+      : executable(std::move(program)), id("clock"), output("default"), clock_package(true) {}
 
   std::string executable;
   std::string id;
   std::string output;
   std::string forecast_key;
+  bool clock_package = false;
   pid_t pid = 0;
   Clock::time_point retry{};
   std::chrono::seconds retry_delay = 3s;
   bool restarting = false;
   int placement = -1;
   WidgetUpdate pending{};
+  std::string pending_layout;
   std::optional<ForecastSnapshot> queued_forecast;
   std::size_t watch_index = 0;
 };
@@ -108,6 +112,7 @@ struct Child {
 void close_placement(Child& child) {
   if (child.placement >= 0) close(std::exchange(child.placement, -1));
   child.pending = {};
+  child.pending_layout.clear();
   child.queued_forecast.reset();
 }
 
@@ -116,8 +121,10 @@ int spawn(Child& child, const std::string& config) {
   if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, channel) < 0)
     return errno;
   char* args[]{child.executable.data(), const_cast<char*>("--config"),
-               const_cast<char*>(config.c_str()), const_cast<char*>("--worker"),
-               child.id.data(), const_cast<char*>(worker_placement_flag), nullptr};
+               const_cast<char*>(config.c_str()),
+               const_cast<char*>(child.clock_package ? "--clock-worker" : "--worker"),
+               child.clock_package ? const_cast<char*>(worker_placement_flag) : child.id.data(),
+               child.clock_package ? nullptr : const_cast<char*>(worker_placement_flag), nullptr};
   posix_spawn_file_actions_t actions;
   int error = posix_spawn_file_actions_init(&actions);
   pid_t pid{};
@@ -149,8 +156,16 @@ void start(Child& child, const std::string& config) {
 }
 
 void publish_updates(Child& child, const LayoutChanges& changes,
-                     const WeatherService& weather) {
+                     bool clock_layout_changed, const WeatherService& weather) {
   if (child.placement < 0) return;
+  if (child.clock_package) {
+    if (clock_layout_changed) child.pending_layout = changes.config.string();
+    if (child.pending_layout.empty()) return;
+    const auto sent = send(child.placement, child.pending_layout.data(), child.pending_layout.size(),
+                           MSG_NOSIGNAL);
+    if (sent >= 0 || (errno != EINTR && errno != EAGAIN)) child.pending_layout.clear();
+    return;
+  }
   if (const auto update = changes.widgets.find(child.id); update != changes.widgets.end()) {
     child.pending.changes |= WidgetUpdate::placement_changed;
     child.pending.bounds = update->second;
@@ -255,7 +270,8 @@ bool wait_for_activity(plainroot_wayland_display* display, sd_bus* bus,
     if (child.placement < 0) continue;
     child.watch_index = watches.size();
     uint32_t flags = PLAINROOT_WAYLAND_POLL_READABLE;
-    if (child.pending.changes != 0) flags |= PLAINROOT_WAYLAND_POLL_WRITABLE;
+    if (child.pending.changes != 0 || !child.pending_layout.empty())
+      flags |= PLAINROOT_WAYLAND_POLL_WRITABLE;
     watches.push_back({sizeof(watches[0]), child.placement, flags, 0});
   }
   const auto timeout = deadline == Clock::time_point::max() ? -1 :
@@ -295,8 +311,12 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
   };
   std::vector<Child> children;
   children.reserve(widgets.size());
-  for (const auto& widget : widgets)
-    children.emplace_back(program(widget), widget);
+  std::set<std::string> clocks;
+  for (const auto& widget : widgets) {
+    if (widget.kind == Kind::clock) clocks.insert(widget.id);
+    else children.emplace_back(program(widget), widget);
+  }
+  if (!clocks.empty()) children.emplace_back(executable.string());
 
   plainroot_wayland_display_options_v1 output_options{};
   output_options.struct_size = sizeof(output_options);
@@ -346,17 +366,27 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
       break;
     }
     auto changes = edit.take_changes();
+    bool clock_layout_changed = false;
     if (!changes.removed.empty()) {
+      for (const auto& id : changes.removed) clock_layout_changed |= clocks.erase(id) != 0;
       const auto removed_begin = std::stable_partition(children.begin(), children.end(),
-          [&](const Child& child) { return !changes.removed.contains(child.id); });
+          [&](const Child& child) {
+            return child.clock_package ? !clocks.empty() : !changes.removed.contains(child.id);
+          });
       std::vector<Child> removed(std::make_move_iterator(removed_begin),
                                  std::make_move_iterator(children.end()));
       children.erase(removed_begin, children.end());
       stop_children(removed);
     }
     for (const auto& [id, widget] : changes.placed) {
+      if (widget.kind == Kind::clock) {
+        if (clocks.empty()) children.emplace_back(executable.string());
+        clocks.insert(id);
+        clock_layout_changed = true;
+        continue;
+      }
       auto child = std::find_if(children.begin(), children.end(),
-                                [&](const auto& item) { return item.id == id; });
+                                [&](const auto& item) { return !item.clock_package && item.id == id; });
       if (child == children.end()) {
         children.emplace_back(program(widget), widget);
       } else {
@@ -366,6 +396,11 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
           restart_child(*child);
         }
       }
+    }
+    if (!clock_layout_changed) {
+      clock_layout_changed = std::ranges::any_of(clocks, [&](const auto& id) {
+        return changes.widgets.contains(id) || changes.reconfigured.contains(id);
+      });
     }
     if (!edit.widgets_enabled()) {
       weather.update({});
@@ -384,13 +419,15 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
     auto deadline = bus_pending ? Clock::now() : Clock::time_point::max();
     WeatherService::Locations subscriptions;
     for (auto& child : children) {
-      if (const auto updated = changes.reconfigured.find(child.id);
-          updated != changes.reconfigured.end()) {
-        if (!child.forecast_key.empty()) child.forecast_key = forecast_url(updated->second);
-        restart_child(child);
-      } else if (*reflow) restart_child(child);
+      if (!child.clock_package) {
+        if (const auto updated = changes.reconfigured.find(child.id);
+            updated != changes.reconfigured.end()) {
+          if (!child.forecast_key.empty()) child.forecast_key = forecast_url(updated->second);
+          restart_child(child);
+        } else if (*reflow) restart_child(child);
+      }
       if (child.pid > 0) {
-        if (widget_surface_became_ready(child.placement)) {
+        while (widget_surface_became_ready(child.placement)) {
           new_surface = true;
           child.retry_delay = 3s;
         }
@@ -412,7 +449,8 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
     weather.update(subscriptions);
     deadline = std::min(deadline, weather.next_deadline());
     for (auto& child : children)
-      if (child.pid > 0 && !child.restarting) publish_updates(child, changes, weather);
+      if (child.pid > 0 && !child.restarting)
+        publish_updates(child, changes, clock_layout_changed, weather);
     restack_pending |= new_surface;
     if (restack_pending) {
       try { restack_pending = !edit.restack_editor(); }
@@ -457,6 +495,7 @@ int main(int argc, char** argv) {
     initialize_locale();
     std::optional<Mode> mode;
     bool headless = false;
+    bool clock_worker = false;
     std::filesystem::path config;
     std::string worker;
     int placement = -1;
@@ -465,6 +504,7 @@ int main(int argc, char** argv) {
       if (argument == "--help") { std::puts(usage()); return 0; }
       if (argument == "--config" && i + 1 < argc) config = argv[++i];
       else if (argument == "--worker" && i + 1 < argc) worker = argv[++i];
+      else if (argument == "--clock-worker") clock_worker = true;
       else if (argument == "--headless") headless = true;
       else if (argument == worker_placement_flag) placement = worker_placement_fd;
       else if (const auto requested = command(argument); requested && !mode) mode = requested;
@@ -474,13 +514,16 @@ int main(int argc, char** argv) {
       if (argc != 2) return invalid_usage();
       return mode == Mode::status ? daemon_status() : stop_daemon();
     }
-    if ((headless && (mode == Mode::check || !worker.empty())) ||
-        (placement >= 0 && worker.empty()) || (!worker.empty() && mode))
+    const bool worker_mode = clock_worker || !worker.empty();
+    if ((headless && (mode == Mode::check || worker_mode)) ||
+        (placement >= 0 && !worker_mode) || (worker_mode && mode) ||
+        (clock_worker && !worker.empty()))
       return invalid_usage();
     const bool use_default = config.empty();
     if (use_default) config = default_config();
     config = std::filesystem::absolute(config);
     const auto widgets = load_config(config);
+    if (clock_worker) return run_clock_widgets(widgets, placement);
     if (mode == Mode::check) {
       for (const auto& widget : widgets) {
         check(widget);
