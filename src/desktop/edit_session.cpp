@@ -13,18 +13,25 @@
 #include <future>
 #include <memory>
 #include <stdexcept>
+#include <sys/eventfd.h>
 #include <utility>
 
 namespace plainroot::plugins::desktop {
 
 EditSession::EditSession(std::filesystem::path config, std::filesystem::path destination,
-                         std::vector<Widget> widgets, OutputBounds output_bounds, int display_fd)
+                         std::vector<Widget> widgets, OutputBounds output_bounds, int display_fd,
+                         int notification_fd)
     : config_(std::move(config)), destination_(std::move(destination)),
       revision_(read_layout(config_)), widgets_(std::move(widgets)),
       output_bounds_(std::move(output_bounds)), widget_types_(available_widget_types()),
+      notification_fd_(notification_fd),
       workspace_(display_fd) {}
 
 EditSession::~EditSession() = default;
+
+void EditSession::notify_supervisor() const {
+  while (eventfd_write(notification_fd_, 1) < 0 && errno == EINTR) {}
+}
 
 void EditSession::stop_editor() {
   if (!editor_.joinable()) return;
@@ -69,6 +76,7 @@ void EditSession::start_editor(const std::vector<Widget>& widgets, const std::st
       else std::fprintf(stderr, "plainroot-pluginsd: %s\n", error.what());
     }
     enabled_ = false;
+    notify_supervisor();
   });
   ready.get();
 }
@@ -143,6 +151,7 @@ void EditSession::save(const std::string& id, BoundsPercent bounds) {
   config_ = destination_;
   widget->bounds_percent = bounds;
   modified_.insert_or_assign(id, bounds);
+  notify_supervisor();
 }
 
 bool EditSession::remove(const std::string& id) {
@@ -161,6 +170,7 @@ bool EditSession::remove(const std::string& id) {
   modified_.erase(id);
   reconfigured_.erase(id);
   if (selected_ == id) selected_.clear();
+  notify_supervisor();
   return widgets_.empty();
 }
 
@@ -185,6 +195,7 @@ void EditSession::configure(const Widget& settings) {
   *widget = std::move(updated);
   reconfigured_.swap(pending);
   selected_.swap(selected);
+  notify_supervisor();
 }
 
 LayoutChanges EditSession::take_changes() {

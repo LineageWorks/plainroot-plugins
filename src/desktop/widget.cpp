@@ -9,21 +9,20 @@
 #include <plainroot/toolkit/toolkit.h>
 #include <plainroot/toolkit_lua/toolkit_lua.h>
 #include <plainroot/ui/widgets.h>
-#include <glib.h>
+#include <glib-unix.h>
 
 #include <algorithm>
 #include <array>
 #include <cerrno>
 #include <chrono>
-#include <condition_variable>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <memory>
-#include <mutex>
-#include <poll.h>
 #include <stdexcept>
 #include <string_view>
+#include <sys/inotify.h>
+#include <sys/timerfd.h>
 #include <thread>
 #include <tuple>
 
@@ -59,10 +58,13 @@ void action(void*, const char* id, uint32_t length) noexcept {
   }
 }
 
-Bindings clock_state(const Widget& widget) {
-  const auto now = std::time(nullptr);
-  std::tm local{};
-  if (!localtime_r(&now, &local)) throw std::runtime_error("local time is unavailable");
+std::tm local_time(std::time_t now) {
+  std::tm result{};
+  if (!localtime_r(&now, &result)) throw std::runtime_error("local time is unavailable");
+  return result;
+}
+
+Bindings clock_state(const Widget& widget, const std::tm& local) {
   return evaluate_service(widget.service_script,
       {{"hour", local.tm_hour}, {"minute", local.tm_min}, {"time_format", widget.time_format},
        {"am", tr("AM")}, {"pm", tr("PM")}});
@@ -184,47 +186,134 @@ struct PublishedState {
   static void destroy(void* data) { delete static_cast<PublishedState*>(data); }
 };
 
-struct PlacementUpdate {
-  plainroot_toolkit_window* window;
-  Bounds bounds;
+struct Watch {
+  GSource* source = nullptr;
 
-  static void display(void* data) {
-    const auto& update = *static_cast<PlacementUpdate*>(data);
-    const auto bounds = update.bounds;
-    const int32_t margins[]{bounds.y, 0, 0, bounds.x};
-    (void)plainroot_toolkit_layer_window_set_bounds_v1(update.window, bounds.width, bounds.height, margins);
+  ~Watch() {
+    if (!source) return;
+    g_source_destroy(source);
+    g_source_unref(source);
   }
 
-  static void destroy(void* data) { delete static_cast<PlacementUpdate*>(data); }
+  void attach(int fd, GUnixFDSourceFunc callback, void* data) {
+    source = g_unix_fd_source_new(fd, static_cast<GIOCondition>(G_IO_IN | G_IO_HUP | G_IO_ERR));
+    g_source_set_callback(source, G_SOURCE_FUNC(callback), data, nullptr);
+    g_source_attach(source, g_main_context_default());
+  }
 };
 
-void watch_placement(Resources& resources, Widget widget, int fd,
-                     const plainroot_toolkit_output_v1& output, std::stop_token stop) {
-  pollfd channel{fd, POLLIN, 0};
-  auto bounds = resolve_bounds(widget, output.width_logical, output.height_logical);
-  while (!stop.stop_requested()) {
-    const auto ready = poll(&channel, 1, 100);
-    if (ready < 0 && errno != EINTR) break;
-    if (ready <= 0) continue;
-    if ((channel.revents & POLLIN) != 0) {
+struct PlacementWatch {
+  Resources& resources;
+  Widget widget;
+  int width;
+  int height;
+  Bounds bounds;
+  Watch channel;
+
+  static gboolean ready(int fd, GIOCondition flags, void* data) noexcept {
+    auto& watch = *static_cast<PlacementWatch*>(data);
+    if ((flags & (G_IO_HUP | G_IO_ERR | G_IO_NVAL)) != 0) {
+      plainroot_toolkit_application_quit(watch.resources.app);
+      return G_SOURCE_REMOVE;
+    }
+    if (flags & G_IO_IN) {
       if (const auto placement = receive_placement(fd)) {
-        widget.bounds_percent = placement;
-        const auto next = resolve_bounds(widget, output.width_logical, output.height_logical);
-        if (next != bounds) {
-          auto update = std::make_unique<PlacementUpdate>(PlacementUpdate{resources.window, next});
-          if (plainroot_toolkit_application_post_v1(resources.app, PlacementUpdate::display,
-              update.get(), PlacementUpdate::destroy) == PLAINROOT_TOOLKIT_RESULT_OK) {
-            (void)update.release();
-            bounds = next;
-          }
+        watch.widget.bounds_percent = placement;
+        const auto next = resolve_bounds(watch.widget, watch.width, watch.height);
+        if (next != watch.bounds) {
+          const int32_t margins[]{next.y, 0, 0, next.x};
+          if (plainroot_toolkit_layer_window_set_bounds_v1(watch.resources.window,
+                  next.width, next.height, margins) == PLAINROOT_TOOLKIT_RESULT_OK)
+            watch.bounds = next;
         }
       }
     }
-    if ((channel.revents & (POLLHUP | POLLERR | POLLNVAL)) != 0) break;
+    return G_SOURCE_CONTINUE;
   }
-}
+};
 
-void run_updates(Resources& resources, const Widget& widget, std::stop_token stop) {
+struct ClockWatch {
+  Resources& resources;
+  const Widget& widget;
+  Bindings previous;
+  int timer_fd = -1;
+  int timezone_fd = -1;
+  Watch timer, timezone;
+
+  ~ClockWatch() {
+    if (timezone_fd >= 0) close(timezone_fd);
+    if (timer_fd >= 0) close(timer_fd);
+  }
+
+  void refresh() {
+    tzset();
+    const auto now = std::time(nullptr);
+    const auto local = local_time(now);
+    auto next = clock_state(widget, local);
+    if (next != previous) {
+      apply(resources.view, next);
+      previous = std::move(next);
+      plainroot_toolkit_window_request_redraw(resources.window);
+    }
+    itimerspec at_minute{};
+    at_minute.it_value.tv_sec = now + std::max(1, 60 - local.tm_sec);
+    if (timerfd_settime(timer_fd, TFD_TIMER_ABSTIME | TFD_TIMER_CANCEL_ON_SET,
+                        &at_minute, nullptr) != 0)
+      throw std::runtime_error("unable to schedule the next clock update");
+  }
+
+  gboolean refresh_or_quit() noexcept {
+    try {
+      refresh();
+      return G_SOURCE_CONTINUE;
+    } catch (const std::exception& error) {
+      std::fprintf(stderr, "plainroot-pluginsd: %s: %s\n", widget.id.c_str(), error.what());
+      plainroot_toolkit_application_quit(resources.app);
+      return G_SOURCE_REMOVE;
+    }
+  }
+
+  static gboolean minute_ready(int fd, GIOCondition flags, void* data) noexcept {
+    auto& watch = *static_cast<ClockWatch*>(data);
+    std::uint64_t elapsed{};
+    const auto bytes = read(fd, &elapsed, sizeof(elapsed));
+    if (bytes == sizeof(elapsed) || (bytes < 0 && errno == ECANCELED))
+      return watch.refresh_or_quit();
+    if (flags & (G_IO_ERR | G_IO_HUP | G_IO_NVAL)) {
+      plainroot_toolkit_application_quit(watch.resources.app);
+      return G_SOURCE_REMOVE;
+    }
+    return G_SOURCE_CONTINUE;
+  }
+
+  static gboolean timezone_ready(int fd, GIOCondition flags, void* data) noexcept {
+    auto& watch = *static_cast<ClockWatch*>(data);
+    if (flags & (G_IO_ERR | G_IO_HUP | G_IO_NVAL)) return G_SOURCE_REMOVE;
+    alignas(inotify_event) std::array<char, 4096> events{};
+    bool changed = false;
+    const auto bytes = read(fd, events.data(), events.size());
+    for (ssize_t offset = 0; offset + static_cast<ssize_t>(sizeof(inotify_event)) <= bytes;) {
+      const auto& event = *reinterpret_cast<const inotify_event*>(events.data() + offset);
+      changed |= event.mask & IN_Q_OVERFLOW;
+      if (event.len > 0 && std::string_view(event.name) == "localtime") changed = true;
+      offset += sizeof(event) + event.len;
+    }
+    return changed ? watch.refresh_or_quit() : G_SOURCE_CONTINUE;
+  }
+
+  void start() {
+    timer_fd = timerfd_create(CLOCK_REALTIME, TFD_CLOEXEC | TFD_NONBLOCK);
+    if (timer_fd < 0) throw std::runtime_error("unable to create a clock timer");
+    refresh();
+    timer.attach(timer_fd, minute_ready, this);
+    timezone_fd = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
+    if (timezone_fd >= 0 && inotify_add_watch(timezone_fd, "/etc",
+            IN_ATTRIB | IN_CLOSE_WRITE | IN_MOVED_FROM | IN_MOVED_TO | IN_CREATE | IN_DELETE) >= 0)
+      timezone.attach(timezone_fd, timezone_ready, this);
+  }
+};
+
+void run_weather_updates(Resources& resources, const Widget& widget, std::stop_token stop) {
   Bindings previous;
   const auto publish = [&resources, &previous](Bindings bindings) {
     if (bindings == previous) return;
@@ -235,24 +324,14 @@ void run_updates(Resources& resources, const Widget& widget, std::stop_token sto
       (void)update.release();
   };
   try {
-    if (widget.kind == Kind::weather) {
-      run_weather(widget, stop, publish);
-    } else {
-      std::mutex mutex;
-      std::condition_variable_any wait;
-      while (!stop.stop_requested()) {
-        publish(clock_state(widget));
-        std::unique_lock lock(mutex);
-        wait.wait_for(lock, stop, 1s, [] { return false; });
-      }
-    }
+    run_weather(widget, stop, publish);
   } catch (const std::exception& e) {
     std::fprintf(stderr, "plainroot-pluginsd: %s: %s\n", widget.id.c_str(), e.what());
   }
 }
 
 Bindings initial_state(const Widget& widget) {
-  if (widget.kind == Kind::clock) return clock_state(widget);
+  if (widget.kind == Kind::clock) return clock_state(widget, local_time(std::time(nullptr)));
   auto inputs = weather_input(widget, {}, false);
   inputs["status"] = tr("Loading forecast…");
   return evaluate_service(widget.service_script, inputs);
@@ -303,7 +382,8 @@ int run_widget(const Widget& widget, int placement_fd) {
   if (widget.kind == Kind::visualizer) throw std::runtime_error("visualizer requires its overlay worker");
   Resources resources;
   build_view(widget, resources);
-  apply(resources.view, initial_state(widget));
+  auto initial = initial_state(widget);
+  apply(resources.view, initial);
 
   Error error{};
   plainroot_toolkit_application_options_v1 application{};
@@ -343,18 +423,15 @@ int run_widget(const Widget& widget, int placement_fd) {
           }, &placement_fd) != PLAINROOT_TOOLKIT_RESULT_OK)
     throw std::runtime_error("unable to observe widget surface readiness");
 
-  std::jthread updates([&](std::stop_token stop) { run_updates(resources, widget, stop); });
-  std::jthread placement;
-  if (placement_fd >= 0) {
-    placement = std::jthread([&](std::stop_token stop) {
-      try { watch_placement(resources, widget, placement_fd, output, stop); }
-      catch (const std::exception& ex) { std::fprintf(stderr, "plainroot-pluginsd: %s\n", ex.what()); }
-    });
-  }
+  PlacementWatch placement{resources, widget, static_cast<int>(output.width_logical),
+                           static_cast<int>(output.height_logical), bounds, {}};
+  if (placement_fd >= 0)
+    placement.channel.attach(placement_fd, PlacementWatch::ready, &placement);
+  ClockWatch clock{resources, widget, std::move(initial), -1, -1, {}, {}};
+  std::jthread updates;
+  if (widget.kind == Kind::clock) clock.start();
+  else updates = std::jthread([&](std::stop_token stop) { run_weather_updates(resources, widget, stop); });
   const auto result = plainroot_toolkit_application_run_v1(resources.app, error.data(), error.size());
-  placement.request_stop();
-  updates.request_stop();
-  updates.join();
   if (result != PLAINROOT_TOOLKIT_RESULT_OK) throw std::runtime_error(error.data());
   return 0;
 }

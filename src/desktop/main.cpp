@@ -19,11 +19,14 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iterator>
+#include <limits>
 #include <memory>
+#include <poll.h>
 #include <spawn.h>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <sys/eventfd.h>
 #include <sys/wait.h>
 #include <thread>
 #include <utility>
@@ -37,7 +40,26 @@ using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
 volatile std::sig_atomic_t stopping = 0;
-void stop(int) { stopping = 1; }
+volatile std::sig_atomic_t supervisor_fd = -1;
+
+void supervisor_signal(int signal) {
+  const int saved_errno = errno;
+  if (signal != SIGCHLD) stopping = 1;
+  if (supervisor_fd >= 0) {
+    const std::uint64_t value = 1;
+    (void)write(supervisor_fd, &value, sizeof(value));
+  }
+  errno = saved_errno;
+}
+
+struct SupervisorNotification {
+  SupervisorNotification() { supervisor_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK); }
+  ~SupervisorNotification() {
+    const int fd = supervisor_fd;
+    supervisor_fd = -1;
+    if (fd >= 0) close(fd);
+  }
+};
 
 const char* usage() {
   return tr("Usage: plainroot-pluginsd --run [--headless] [--config FILE]\n"
@@ -69,9 +91,11 @@ struct Child {
   std::string output;
   pid_t pid = 0;
   Clock::time_point retry{};
+  std::chrono::seconds retry_delay = 3s;
   bool restarting = false;
   int placement = -1;
   std::optional<BoundsPercent> pending_bounds{};
+  std::size_t watch_index = 0;
 };
 
 void close_placement(Child& child) {
@@ -103,11 +127,16 @@ int spawn(Child& child, const std::string& config) {
   return error;
 }
 
+void back_off(Child& child) {
+  child.retry = Clock::now() + child.retry_delay;
+  child.retry_delay = std::min(child.retry_delay * 2, 30s);
+}
+
 void start(Child& child, const std::string& config) {
   if (const int error = spawn(child, config); error != 0) {
     std::fprintf(stderr, "plainroot-pluginsd: %s: %s (%d)\n", child.id.c_str(),
                  tr("Unable to start widget"), error);
-    child.retry = Clock::now() + 3s;
+    back_off(child);
   }
 }
 
@@ -122,6 +151,7 @@ void publish_placement(Child& child, const LayoutChanges& changes) {
 
 void restart_child(Child& child) {
   child.retry = Clock::now();
+  child.retry_delay = 3s;
   if (child.pid > 0 && !child.restarting) {
     child.restarting = true;
     (void)kill(child.pid, SIGTERM);
@@ -171,18 +201,71 @@ Bounds output_bounds(plainroot_wayland_display* display, const std::string& name
   for (size_t i = 0; i < plainroot_wayland_display_output_count(display); ++i) {
     plainroot_wayland_output_v1 output{};
     output.struct_size = sizeof(output);
-    if (plainroot_wayland_display_get_output(display, i, &output) && name == output.name)
+    if (plainroot_wayland_display_get_output(display, i, &output) &&
+        (name == "default" || name == output.name) &&
+        output.width_logical > 0 && output.height_logical > 0)
       return {0, 0, static_cast<int>(output.width_logical), static_cast<int>(output.height_logical)};
   }
   return {};
 }
 
+bool wait_for_activity(plainroot_wayland_display* display, sd_bus* bus,
+                       std::vector<Child>& children, Clock::time_point deadline,
+                       std::vector<plainroot_wayland_poll_fd_v1>& watches) {
+  using namespace std::chrono;
+  watches.clear();
+  watches.push_back({sizeof(watches[0]), supervisor_fd, PLAINROOT_WAYLAND_POLL_READABLE, 0});
+  if (bus) {
+    const int events = sd_bus_get_events(bus);
+    const int descriptor = sd_bus_get_fd(bus);
+    if (events < 0 || descriptor < 0) {
+      deadline = Clock::now();
+    } else {
+      uint32_t flags = 0;
+      if (events & POLLIN) flags |= PLAINROOT_WAYLAND_POLL_READABLE;
+      if (events & POLLOUT) flags |= PLAINROOT_WAYLAND_POLL_WRITABLE;
+      if (events & POLLPRI) flags |= PLAINROOT_WAYLAND_POLL_PRIORITY;
+      watches.push_back({sizeof(watches[0]), descriptor, flags, 0});
+      std::uint64_t timeout = UINT64_MAX;
+      if (sd_bus_get_timeout(bus, &timeout) >= 0 && timeout < UINT64_MAX)
+        deadline = std::min(deadline, Clock::time_point(microseconds(timeout)));
+    }
+  }
+  for (auto& child : children) {
+    if (child.placement < 0) continue;
+    child.watch_index = watches.size();
+    uint32_t flags = PLAINROOT_WAYLAND_POLL_READABLE;
+    if (child.pending_bounds) flags |= PLAINROOT_WAYLAND_POLL_WRITABLE;
+    watches.push_back({sizeof(watches[0]), child.placement, flags, 0});
+  }
+  const auto timeout = deadline == Clock::time_point::max() ? -1 :
+      static_cast<int>(std::clamp<milliseconds::rep>(
+          ceil<milliseconds>(deadline - Clock::now()).count(), 0,
+          std::numeric_limits<int>::max()));
+  if (!plainroot_wayland_display_dispatch_with_fds_v1(
+          display, watches.data(), watches.size(), timeout, nullptr, 0))
+    return false;
+  for (auto& child : children) {
+    if (child.placement < 0) continue;
+    constexpr auto bad_channel = PLAINROOT_WAYLAND_POLL_ERROR |
+        PLAINROOT_WAYLAND_POLL_HANGUP | PLAINROOT_WAYLAND_POLL_INVALID;
+    if ((watches[child.watch_index].revents & bad_channel) != 0) close_placement(child);
+  }
+  return true;
+}
+
 int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& config,
               const std::filesystem::path& destination, const Ready& ready = {}) {
+  const SupervisorNotification notification;
+  if (supervisor_fd < 0)
+    throw std::runtime_error("unable to create widget supervisor notification");
   struct sigaction handler{};
-  handler.sa_handler = stop;
+  handler.sa_handler = supervisor_signal;
   sigemptyset(&handler.sa_mask);
-  if (sigaction(SIGTERM, &handler, nullptr) < 0 || sigaction(SIGINT, &handler, nullptr) < 0)
+  handler.sa_flags = SA_NOCLDSTOP;
+  if (sigaction(SIGTERM, &handler, nullptr) < 0 ||
+      sigaction(SIGINT, &handler, nullptr) < 0 ||
+      sigaction(SIGCHLD, &handler, nullptr) < 0)
     throw std::runtime_error("unable to install process signal handlers");
 
   const auto executable = std::filesystem::read_symlink("/proc/self/exe");
@@ -203,14 +286,17 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
     throw std::runtime_error(tr("Cannot connect to the Wayland display."));
   EditSession edit(config, destination, widgets, [&](const auto& name) {
     return output_bounds(outputs.get(), name);
-  }, plainroot_wayland_display_file_descriptor(outputs.get()));
+  }, plainroot_wayland_display_file_descriptor(outputs.get()), supervisor_fd);
   std::unique_ptr<sd_bus, decltype(&sd_bus_unref)> bus(register_edit_session(edit), sd_bus_unref);
   if (ready && !bus) throw std::runtime_error(tr("Cannot connect to the session bus."));
   if (ready) ready();
   bool widgets_running = true;
   bool restack_pending = false;
+  std::vector<plainroot_wayland_poll_fd_v1> watches;
   int result = 0;
   while (!stopping) {
+    eventfd_t discarded{};
+    (void)eventfd_read(supervisor_fd, &discarded);
     const auto reflow = outputs_changed(outputs.get());
     if (!reflow.has_value()) {
       std::fprintf(stderr, "plainroot-pluginsd: %s\n", tr("The Wayland display connection closed."));
@@ -219,12 +305,14 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
     }
     if (*reflow && edit.enabled()) edit.set_enabled(false);
     edit.maintain_workspace();
+    bool bus_pending = false;
     for (int i = 0; bus && i < 16; ++i) {
       const int status = sd_bus_process(bus.get(), nullptr);
       if (status < 0) {
         edit.set_enabled(false);
         bus.reset();
       }
+      bus_pending = status > 0;
       if (status <= 0) break;
     }
     if (stopping || edit.shutdown_requested()) break;
@@ -259,26 +347,37 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
     if (!edit.widgets_enabled()) {
       if (widgets_running) stop_children(children);
       widgets_running = false;
-      std::this_thread::sleep_for(100ms);
+      const auto deadline = bus_pending ? Clock::now() : Clock::time_point::max();
+      if (!wait_for_activity(outputs.get(), bus.get(), children, deadline, watches)) {
+        result = 1;
+        break;
+      }
       continue;
     }
     widgets_running = true;
     const auto active_config = changes.config.string();
     bool new_surface = false;
+    auto deadline = bus_pending ? Clock::now() : Clock::time_point::max();
     for (auto& child : children) {
       if (*reflow || changes.reconfigured.contains(child.id)) restart_child(child);
       if (child.pid > 0) {
-        new_surface |= widget_surface_became_ready(child.placement);
+        if (widget_surface_became_ready(child.placement)) {
+          new_surface = true;
+          child.retry_delay = 3s;
+        }
         const auto status = waitpid(child.pid, nullptr, WNOHANG);
         if (status == child.pid || (status < 0 && errno == ECHILD)) {
           child.pid = 0;
           close_placement(child);
-          if (!child.restarting) child.retry = Clock::now() + 3s;
+          if (!child.restarting) back_off(child);
           child.restarting = false;
         }
       }
-      if (child.pid == 0 && !stopping && Clock::now() >= child.retry) {
-        start(child, active_config);
+      if (child.pid == 0 && !stopping) {
+        if (output_bounds(outputs.get(), child.output).width > 0) {
+          if (Clock::now() >= child.retry) start(child, active_config);
+          if (child.pid == 0) deadline = std::min(deadline, child.retry);
+        }
       } else if (!child.restarting) publish_placement(child, changes);
     }
     restack_pending |= new_surface;
@@ -289,7 +388,13 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
         std::fprintf(stderr, "plainroot-pluginsd: %s\n", ex.what());
       }
     }
-    std::this_thread::sleep_for(100ms);
+    if (edit.enabled() || restack_pending)
+      deadline = std::min(deadline, Clock::now() + 100ms);
+    if (!wait_for_activity(outputs.get(), bus.get(), children, deadline, watches)) {
+      std::fprintf(stderr, "plainroot-pluginsd: %s\n", tr("The Wayland display connection closed."));
+      result = 1;
+      break;
+    }
   }
   edit.set_enabled(false);
   stop_children(children);

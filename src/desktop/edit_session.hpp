@@ -26,7 +26,8 @@ class EditSession final {
   using OutputBounds = std::function<Bounds(const std::string&)>;
 
   EditSession(std::filesystem::path config, std::filesystem::path destination,
-              std::vector<Widget> widgets, OutputBounds output_bounds, int display_fd);
+              std::vector<Widget> widgets, OutputBounds output_bounds, int display_fd,
+              int notification_fd);
   ~EditSession();
   bool enabled() const { return enabled_.load(); }
   void set_enabled(bool enabled);
@@ -46,6 +47,7 @@ class EditSession final {
   bool remove(const std::string& id);
   void configure(const Widget& settings);
   void save(const std::string& id, BoundsPercent bounds);
+  void notify_supervisor() const;
 
   std::mutex mutex_;
   std::filesystem::path config_, destination_;
@@ -54,6 +56,7 @@ class EditSession final {
   std::string selected_;
   OutputBounds output_bounds_;
   const uint32_t widget_types_;
+  const int notification_fd_;
   std::map<std::string, Widget> placed_;
   std::set<std::string> removed_, reconfigured_;
   std::atomic<bool> dialog_or_restack_{false};
