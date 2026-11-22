@@ -29,6 +29,10 @@
 #include <thread>
 #include <tuple>
 
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
+
 namespace plainroot::plugins::desktop {
 namespace {
 using namespace std::chrono_literals;
@@ -402,7 +406,7 @@ void create_surface(const Widget& widget, Resources& resources,
        &resources.window, error.data(), error.size()) != PLAINROOT_TOOLKIT_RESULT_OK)
     throw std::runtime_error(error.data());
 
-  if (resources.placement_fd >= 0 && plainroot_toolkit_window_set_ready_callback_v1(
+  if (resources.placement_fd >= 0 && plainroot_toolkit_window_set_first_frame_callback_v1(
           resources.window, [](void* data, plainroot_toolkit_window*) {
             report_widget_surface_ready(*static_cast<int*>(data));
           }, &resources.placement_fd) != PLAINROOT_TOOLKIT_RESULT_OK)
@@ -420,7 +424,7 @@ struct ClockWindow {
   Resources resources;
   Widget widget;
   Bounds bounds;
-  std::uint32_t output_id = 0;
+  std::uint64_t output_id = 0;
   Bindings bindings;
 };
 
@@ -504,6 +508,10 @@ class ClockWindows {
       retire_source_ = g_idle_add_full(G_PRIORITY_DEFAULT, [](void* data) -> gboolean {
         auto& clocks = *static_cast<ClockWindows*>(data);
         clocks.retired_.clear();
+#if defined(__GLIBC__)
+        // Return the free pages left in this long-lived worker by renderer teardown.
+        (void)malloc_trim(0);
+#endif
         clocks.retire_source_ = 0;
         return G_SOURCE_REMOVE;
       }, this, nullptr);

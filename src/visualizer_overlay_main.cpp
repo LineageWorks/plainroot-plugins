@@ -297,6 +297,7 @@ class OverlayRuntime final {
     if (!surfaces_.sync_plugin_surfaces(error)) return false;
 
     capture_ = std::make_unique<plainroot::audio::PipeWireCapture>();
+    capture_->set_debug(debug_);
     if (!capture_->configure_source(preferences.state.source_kind,
                                     preferences.source_node_name.c_str(), error) ||
         !capture_->configure_spectrum(2048, 1, 0.35, 50, 10000, error))
@@ -355,6 +356,7 @@ class OverlayRuntime final {
     if (renderer_ == nullptr || plugin_runtime_ == nullptr || capture_ == nullptr ||
         !surfaces_.ready_for_plugin_frame())
       return true;
+    surface_ready_ |= presented_;
     const int fd = audio_fd();
     if (fd >= 0) {
       eventfd_t discarded{};
@@ -441,7 +443,7 @@ class OverlayRuntime final {
   }
 
   bool waiting_for_output() const { return waiting_for_output_; }
-  bool presented() const { return presented_; }
+  bool surface_ready() const { return surface_ready_; }
 
  private:
   plainroot::wayland::OutputManager outputs_;
@@ -466,6 +468,7 @@ class OverlayRuntime final {
   bool capture_started_ = false;
   bool waiting_for_output_ = false;
   bool presented_ = false;
+  bool surface_ready_ = false;
   bool dirty_ = true;
   bool debug_ = false;
 };
@@ -674,7 +677,7 @@ int main(int argc, char** argv) {
       }
     }
 
-    if (placement_fd >= 0 && !surface_reported && runtime != nullptr && runtime->presented()) {
+    if (placement_fd >= 0 && !surface_reported && runtime != nullptr && runtime->surface_ready()) {
       desktop::report_widget_surface_ready(placement_fd);
       surface_reported = true;
     }

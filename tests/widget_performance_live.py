@@ -83,7 +83,10 @@ def sample(pids, seconds):
         time.sleep(max(0, began + second - time.monotonic()))
         now = time.monotonic()
         for pid, path in paths.items():
-            ticks = cpu_ticks(path)
+            try:
+                ticks = cpu_ticks(path)
+            except FileNotFoundError as error:
+                raise RuntimeError(f"{before[pid]['role']} PID {pid} exited during sampling") from error
             peak[pid] = max(peak[pid], 100 * (ticks - last[pid]) / ((now - previous) * frequency))
             last[pid] = ticks
         previous = now
@@ -108,12 +111,28 @@ def count_frames(path, began, ended):
     return presents
 
 
+def nvidia_framebuffer_memory(pids):
+    # Driver accounting is read after CPU sampling. pmon reports whole MB.
+    result = subprocess.check_output(["nvidia-smi", "pmon", "-c", "1", "-s", "m"],
+                                     text=True, timeout=5)
+    measurements = []
+    for line in result.splitlines():
+        fields = line.split()
+        if len(fields) >= 5 and all(fields[index].isdigit() for index in (0, 1, 3)):
+            gpu, pid, framebuffer = (int(fields[index]) for index in (0, 1, 3))
+            if pid in pids:
+                measurements.append({"gpu": gpu, "pid": pid, "framebuffer_mb": framebuffer})
+    return measurements
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path)
     parser.add_argument("--seconds", type=int, default=65)
     parser.add_argument("--frames", action="store_true",
                         help="Count presents in a separate run with render tracing enabled")
+    parser.add_argument("--nvidia-memory", action="store_true",
+                        help="Read NVIDIA process framebuffer memory after each CPU sample")
     parser.add_argument("--cases", nargs="+", default=["empty", "clock", "preset", "clock-three", "weather-three"],
                         choices=["empty", "clock", "weather", "visualizer", "preset", "clock-three", "weather-three"])
     args = parser.parse_args()
@@ -166,6 +185,8 @@ def main():
                        "widget_pss_mib": round(sum(p["memory_end_kib"]["Pss"] for p in metrics[:-1]) / 1024, 2)}
             if args.frames:
                 summary["present_calls"] = count_frames(trace_path, began, ended)
+            if args.nvidia_memory:
+                summary["nvidia_framebuffer"] = nvidia_framebuffer_memory([host.pid, *workers, compositor])
             print(json.dumps(summary), flush=True)
         wait_for(lambda: not widget_layers(), f"{case} layers were not retired")
 

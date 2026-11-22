@@ -431,8 +431,17 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
           new_surface = true;
           child.retry_delay = 3s;
         }
-        const auto status = waitpid(child.pid, nullptr, WNOHANG);
-        if (status == child.pid || (status < 0 && errno == ECHILD)) {
+        int exit_status = 0;
+        const auto waited = waitpid(child.pid, &exit_status, WNOHANG);
+        if (waited == child.pid || (waited < 0 && errno == ECHILD)) {
+          if (waited == child.pid && !child.restarting && WIFSIGNALED(exit_status)) {
+            std::fprintf(stderr, "plainroot-pluginsd: %s: worker terminated by signal %d\n",
+                         child.id.c_str(), WTERMSIG(exit_status));
+          } else if (waited == child.pid && !child.restarting && WIFEXITED(exit_status) &&
+                     WEXITSTATUS(exit_status) != 0) {
+            std::fprintf(stderr, "plainroot-pluginsd: %s: worker exited with status %d\n",
+                         child.id.c_str(), WEXITSTATUS(exit_status));
+          }
           child.pid = 0;
           close_placement(child);
           if (!child.restarting) back_off(child);
