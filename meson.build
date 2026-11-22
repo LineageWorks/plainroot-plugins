@@ -3,7 +3,7 @@ project(
   ['c', 'cpp'],
   version: '0.1.2',
   license: 'GPL-3.0-or-later',
-  license_files: ['LICENSE'],
+  license_files: ['LICENSE', 'LICENSE-Material-Icons-Apache-2.0'],
   meson_version: '>= 1.3.0',
   default_options: [
     'warning_level=3',
@@ -86,7 +86,7 @@ test('Desktop widget placement and legacy migration', placement_tests,
      args: files('config/desktop.json'))
 
 install_subdir('packages', install_dir: plugin_data_dir)
-install_data('config/desktop.json', install_dir: plugin_data_dir)
+install_data('config/desktop.json', 'LICENSE-Material-Icons-Apache-2.0', install_dir: plugin_data_dir)
 subdir('po')
 
 wayland_scanner = find_program('wayland-scanner')

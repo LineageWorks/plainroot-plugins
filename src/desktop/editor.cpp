@@ -12,7 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
-#include <numbers>
+#include <new>
 #include <stdexcept>
 #include <utility>
 
@@ -235,6 +235,80 @@ plainroot_ui_result_v1 on_input(void* data, plainroot_ui_widget*, const plainroo
   return PLAINROOT_UI_RESULT_OK;
 }
 
+// Google's filled Material Icons "settings_applications" artwork, adapted from
+// the 24 px SVG. The icon is licensed under Apache 2.0.
+// https://github.com/google/material-design-icons
+bool draw_settings_applications(plainroot::render::Canvas2D& canvas, double x, double y,
+                                double size, plainroot::render::Color ink) noexcept {
+  using namespace plainroot::render;
+  const auto p = [x, y, scale = size / 24](double px, double py) {
+    return Point{x + (px - 12) * scale, y + (py - 12) * scale};
+  };
+  try {
+    Path icon;
+    icon
+        .move_to(p(12, 10))
+        .cubic_to(p(10.9, 10), p(10, 10.9), p(10, 12))
+        .cubic_to(p(10, 13.1), p(10.9, 14), p(12, 14))
+        .cubic_to(p(13.1, 14), p(14, 13.1), p(14, 12))
+        .cubic_to(p(14, 10.9), p(13.1, 10), p(12, 10))
+        .close()
+        .move_to(p(19, 3))
+        .line_to(p(5, 3))
+        .cubic_to(p(3.89, 3), p(3, 3.9), p(3, 5))
+        .line_to(p(3, 19))
+        .cubic_to(p(3, 20.1), p(3.89, 21), p(5, 21))
+        .line_to(p(19, 21))
+        .cubic_to(p(20.11, 21), p(21, 20.1), p(21, 19))
+        .line_to(p(21, 5))
+        .cubic_to(p(21, 3.9), p(20.11, 3), p(19, 3))
+        .close()
+        .move_to(p(17.25, 12))
+        .cubic_to(p(17.25, 12.23), p(17.23, 12.46), p(17.2, 12.68))
+        .line_to(p(18.68, 13.84))
+        .cubic_to(p(18.81, 13.95), p(18.85, 14.14), p(18.76, 14.29))
+        .line_to(p(17.36, 16.71))
+        .cubic_to(p(17.27, 16.86), p(17.09, 16.92), p(16.93, 16.86))
+        .line_to(p(15.19, 16.16))
+        .cubic_to(p(14.83, 16.44), p(14.43, 16.67), p(14.01, 16.85))
+        .line_to(p(13.75, 18.7))
+        .cubic_to(p(13.72, 18.87), p(13.57, 19), p(13.4, 19))
+        .line_to(p(10.6, 19))
+        .cubic_to(p(10.43, 19), p(10.28, 18.87), p(10.25, 18.71))
+        .line_to(p(9.99, 16.86))
+        .cubic_to(p(9.56, 16.68), p(9.17, 16.45), p(8.81, 16.17))
+        .line_to(p(7.07, 16.87))
+        .cubic_to(p(6.91, 16.93), p(6.73, 16.87), p(6.64, 16.72))
+        .line_to(p(5.24, 14.3))
+        .cubic_to(p(5.15, 14.15), p(5.19, 13.96), p(5.32, 13.85))
+        .line_to(p(6.8, 12.69))
+        .cubic_to(p(6.77, 12.46), p(6.75, 12.23), p(6.75, 12))
+        .cubic_to(p(6.75, 11.77), p(6.77, 11.54), p(6.8, 11.32))
+        .line_to(p(5.32, 10.16))
+        .cubic_to(p(5.19, 10.05), p(5.15, 9.86), p(5.24, 9.71))
+        .line_to(p(6.64, 7.29))
+        .cubic_to(p(6.73, 7.14), p(6.91, 7.08), p(7.07, 7.14))
+        .line_to(p(8.81, 7.84))
+        .cubic_to(p(9.17, 7.56), p(9.57, 7.33), p(9.99, 7.15))
+        .line_to(p(10.25, 5.3))
+        .cubic_to(p(10.28, 5.13), p(10.43, 5), p(10.6, 5))
+        .line_to(p(13.4, 5))
+        .cubic_to(p(13.57, 5), p(13.72, 5.13), p(13.75, 5.29))
+        .line_to(p(14.01, 7.14))
+        .cubic_to(p(14.44, 7.32), p(14.83, 7.55), p(15.19, 7.83))
+        .line_to(p(16.93, 7.13))
+        .cubic_to(p(17.09, 7.07), p(17.27, 7.13), p(17.36, 7.28))
+        .line_to(p(18.76, 9.7))
+        .cubic_to(p(18.85, 9.85), p(18.81, 10.04), p(18.68, 10.15))
+        .line_to(p(17.2, 11.31))
+        .cubic_to(p(17.23, 11.54), p(17.25, 11.77), p(17.25, 12))
+        .close();
+    return canvas.fill_path(icon, ink, PathFillRule::even_odd);
+  } catch (const std::bad_alloc&) {
+    return false;
+  }
+}
+
 int draw(void* data, const plainroot_ui_rect_v1* area, const plainroot_ui_theme_v1* theme,
          plainroot_render_command_list_v2* commands) noexcept {
   auto& layer = *static_cast<Layer*>(data);
@@ -268,6 +342,7 @@ int draw(void* data, const plainroot_ui_rect_v1* area, const plainroot_ui_theme_
   const auto remove_ink = semantic_color(PLAINROOT_UI_COLOR_ON_ERROR_CONTAINER_V3);
   const auto settings_fill = semantic_color(PLAINROOT_UI_COLOR_SECONDARY_CONTAINER_V3);
   const auto settings_ink = semantic_color(PLAINROOT_UI_COLOR_ON_SECONDARY_CONTAINER_V3);
+  bool icons_ok = true;
   const auto paint_action = [&](size_t index, Bounds box, Action action) {
     const auto target = layer.action_bounds(box, action);
     const double size = std::min({action_size, target.width, target.height}) * 1.0;
@@ -289,14 +364,7 @@ int draw(void* data, const plainroot_ui_rect_v1* area, const plainroot_ui_theme_
       canvas.stroke_line({x - d, y - d}, {x + d, y + d}, ink, 2);
       canvas.stroke_line({x + d, y - d}, {x - d, y + d}, ink, 2);
     } else {
-      const double ring = size * 0.15;
-      canvas.stroke_arc({x - ring, y - ring, ring * 2, ring * 2}, {0, 1, 2}, ink);
-      for (int tooth = 0; tooth < 8; ++tooth) {
-        const double angle = tooth * std::numbers::pi / 4;
-        const double dx = std::cos(angle) * ring;
-        const double dy = std::sin(angle) * ring;
-        canvas.stroke_line({x + dx, y + dy}, {x + 1.55 * dx, y + 1.55 * dy}, ink, 2);
-      }
+      icons_ok &= draw_settings_applications(canvas, x, y, size * (2.0 / 3.0), ink);
     }
   };
   const auto paint = [&](size_t index) {
@@ -320,7 +388,7 @@ int draw(void* data, const plainroot_ui_rect_v1* area, const plainroot_ui_theme_
   for (size_t i = 0; i < layer.widgets.size(); ++i)
     if (i != layer.selected) paint(i);
   if (layer.selected != no_selection) paint(layer.selected);
-  return canvas.ok();
+  return icons_ok && canvas.ok();
 }
 
 void quit(void* data) { plainroot_toolkit_application_quit(static_cast<plainroot_toolkit_application*>(data)); }
