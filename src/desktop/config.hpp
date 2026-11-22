@@ -54,6 +54,8 @@ WidgetAddition prepare_widget(const std::string& revision, uint32_t type, const 
 std::string read_layout(const std::filesystem::path& path);
 void save_layout(const std::filesystem::path& source, const std::filesystem::path& destination,
                  std::string& revision, std::string updated);
+void save_removal(const std::filesystem::path& source, const std::filesystem::path& destination,
+                  std::string& revision, const std::string& id);
 void save_bounds(const std::filesystem::path& source, const std::filesystem::path& destination,
                  std::string& revision, const std::string& id, BoundsPercent bounds);
 

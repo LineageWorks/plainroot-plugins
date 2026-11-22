@@ -119,3 +119,12 @@ msgstr "Режим редактирования виджетов рабочег�
 
 msgid "Widget placement could not be saved"
 msgstr "Не удалось сохранить размещение виджета"
+
+msgid "Widget could not be removed"
+msgstr "Не удалось удалить виджет"
+
+msgid "Select a widget and press Delete to remove it."
+msgstr "Выберите виджет и нажмите Delete, чтобы удалить его."
+
+msgid "Remove widget"
+msgstr "Удалить виджет"

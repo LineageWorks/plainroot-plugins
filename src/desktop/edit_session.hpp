@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <set>
 #include <thread>
 
 struct sd_bus;
@@ -16,6 +17,7 @@ struct LayoutChanges {
   std::filesystem::path config;
   std::map<std::string, BoundsPercent> widgets;
   std::map<std::string, Widget> placed;
+  std::set<std::string> removed;
 };
 
 class EditSession final {
@@ -38,6 +40,7 @@ class EditSession final {
 
  private:
   void start_editor(const std::vector<Widget>& widgets, const std::string& selected = {});
+  bool remove(const std::string& id);
   void save(const std::string& id, BoundsPercent bounds);
 
   std::mutex mutex_;
@@ -48,6 +51,7 @@ class EditSession final {
   OutputBounds output_bounds_;
   const uint32_t widget_types_;
   std::map<std::string, Widget> placed_;
+  std::set<std::string> removed_;
   std::map<std::string, BoundsPercent> modified_;
   std::atomic<bool> enabled_{false};
   bool widgets_enabled_ = true;

@@ -119,3 +119,12 @@ msgstr "Bearbeitungsmodus für Desktop-Widgets"
 
 msgid "Widget placement could not be saved"
 msgstr "Die Widget-Position konnte nicht gespeichert werden"
+
+msgid "Widget could not be removed"
+msgstr "Das Widget konnte nicht entfernt werden"
+
+msgid "Select a widget and press Delete to remove it."
+msgstr "Wähle ein Widget aus und drücke Entf, um es zu entfernen."
+
+msgid "Remove widget"
+msgstr "Widget entfernen"

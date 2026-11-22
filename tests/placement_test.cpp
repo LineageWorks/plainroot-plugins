@@ -83,6 +83,12 @@ int main(int argc, char** argv) {
     } catch (const std::runtime_error&) {
       require(read_layout(destination) == revision + '\n', "save preserves an externally changed config");
     }
+    auto remaining_revision = read_layout(destination);
+    save_removal(destination, destination, remaining_revision, old.id);
+    require(load_config(destination).empty(), "removing the last widget leaves a reloadable layout");
+    const auto recovered = prepare_widget(remaining_revision, PLAINROOT_PLUGINS_WIDGET_CLOCK,
+                                          "eDP-1", 390, 844);
+    require(recovered.widgets.size() == 1, "a removed widget type remains available for placement");
   } catch (const std::exception& error) {
     std::fprintf(stderr, "%s\n", error.what());
     return 1;

@@ -360,6 +360,22 @@ void save_layout(const fs::path& source, const fs::path& destination, std::strin
   revision = std::move(updated);
 }
 
+void save_removal(const fs::path& source, const fs::path& destination, std::string& revision,
+                  const std::string& id) {
+  const auto root = parse_layout(revision);
+  auto* entries = json_object_get(root.get(), "widgets");
+  size_t index;
+  json_t* entry;
+  json_array_foreach(entries, index, entry) {
+    if (field(entry, "id") != id) continue;
+    if (json_array_remove(entries, index) != 0)
+      throw std::runtime_error("unable to remove the desktop widget");
+    save_layout(source, destination, revision, serialize_layout(root.get()));
+    return;
+  }
+  throw std::runtime_error("unknown widget instance: " + id);
+}
+
 void save_bounds(const fs::path& source, const fs::path& destination, std::string& revision,
                  const std::string& id, BoundsPercent bounds) {
   const auto root = parse_layout(revision);

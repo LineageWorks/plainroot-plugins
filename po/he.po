@@ -119,3 +119,12 @@ msgstr "מצב עריכה של הווידג׳טים בשולחן העבודה"
 
 msgid "Widget placement could not be saved"
 msgstr "לא ניתן לשמור את מיקום הווידג׳ט"
+
+msgid "Widget could not be removed"
+msgstr "לא ניתן היה להסיר את הווידג׳ט"
+
+msgid "Select a widget and press Delete to remove it."
+msgstr "בחרו וידג׳ט ולחצו על מקש Delete כדי להסיר אותו."
+
+msgid "Remove widget"
+msgstr "הסרת וידג׳ט"

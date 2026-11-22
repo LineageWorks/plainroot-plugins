@@ -119,3 +119,12 @@ msgstr "وضع تحرير أدوات سطح المكتب"
 
 msgid "Widget placement could not be saved"
 msgstr "تعذّر حفظ موضع الأداة"
+
+msgid "Widget could not be removed"
+msgstr "تعذّرت إزالة الأداة"
+
+msgid "Select a widget and press Delete to remove it."
+msgstr "حدّد أداة واضغط على مفتاح الحذف لإزالتها."
+
+msgid "Remove widget"
+msgstr "إزالة الأداة"

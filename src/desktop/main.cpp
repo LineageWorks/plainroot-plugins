@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <spawn.h>
 #include <stdexcept>
@@ -223,6 +224,14 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
       break;
     }
     auto changes = edit.take_changes();
+    if (!changes.removed.empty()) {
+      const auto removed_begin = std::stable_partition(children.begin(), children.end(),
+          [&](const Child& child) { return !changes.removed.contains(child.id); });
+      std::vector<Child> removed(std::make_move_iterator(removed_begin),
+                                 std::make_move_iterator(children.end()));
+      children.erase(removed_begin, children.end());
+      stop_children(removed);
+    }
     for (const auto& [id, widget] : changes.placed) {
       auto child = std::find_if(children.begin(), children.end(),
                                 [&](const auto& item) { return item.id == id; });

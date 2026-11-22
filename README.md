@@ -77,7 +77,10 @@ plainroot-ctl widgets edit status
 Use `just run-ctl widgets edit on` from the workspace. Drag inside a widget
 to move it or drag its lower-right handle to resize it. After clicking the
 editor, Tab and Shift+Tab select widgets, the arrow keys move them, and
-Shift+arrow resizes. Escape cancels an active drag or exits edit mode.
+Shift+arrow resizes. Click a widget's remove icon or select it and press Delete
+to save its removal from the desktop. The widget remains available in the
+panel picker. Removing the last widget exits edit mode. Escape cancels an
+active drag or exits edit mode.
 Open application windows stay above the editor. Work in the exposed desktop
 area to move or resize a widget.
 

@@ -46,7 +46,8 @@ void EditSession::start_editor(const std::vector<Widget>& widgets, const std::st
   editor_ = std::jthread([this, snapshot = widgets, selected, startup = std::move(startup)](std::stop_token stop) mutable {
     bool started = false;
     try {
-      run_editor(snapshot, selected, [this](const auto& id, auto bounds) { save(id, bounds); }, [&] {
+      run_editor(snapshot, selected, [this](const auto& id, auto bounds) { save(id, bounds); },
+                 [this](const auto& id) { return remove(id); }, [&] {
         started = true;
         enabled_ = true;
         startup.set_value();
@@ -115,9 +116,28 @@ void EditSession::save(const std::string& id, BoundsPercent bounds) {
   modified_.insert_or_assign(id, bounds);
 }
 
+bool EditSession::remove(const std::string& id) {
+  std::lock_guard lock(mutex_);
+  const auto widget = std::find_if(widgets_.begin(), widgets_.end(),
+                                   [&](const auto& item) { return item.id == id; });
+  if (widget == widgets_.end()) throw std::runtime_error("unknown widget instance: " + id);
+  auto saved_path = destination_;
+  auto pending = removed_;
+  pending.insert(id);
+  save_removal(config_, destination_, revision_, id);
+  config_.swap(saved_path);
+  widgets_.erase(widget);
+  removed_.swap(pending);
+  placed_.erase(id);
+  modified_.erase(id);
+  if (selected_ == id) selected_.clear();
+  return widgets_.empty();
+}
+
 LayoutChanges EditSession::take_changes() {
   std::lock_guard lock(mutex_);
-  return {config_, std::exchange(modified_, {}), std::exchange(placed_, {})};
+  return {config_, std::exchange(modified_, {}),
+          std::exchange(placed_, {}), std::exchange(removed_, {})};
 }
 
 namespace {
