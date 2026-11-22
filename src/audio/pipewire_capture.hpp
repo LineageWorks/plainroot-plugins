@@ -1,11 +1,11 @@
 #pragma once
 
+#include <plainroot/audio/audio.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
-
-struct plainroot_audio_capture;
 
 namespace plainroot::audio {
 
@@ -13,10 +13,6 @@ struct AudioSnapshot {
   std::vector<float> waveform;
   std::vector<double> spectrum;
   std::uint32_t spectrum_channels = 0;
-  std::uint64_t sequence = 0;
-  std::uint64_t timestamp_ns = 0;
-  bool silent = true;
-  bool underrun = false;
 };
 
 class PipeWireCapture final {
@@ -34,13 +30,15 @@ class PipeWireCapture final {
                         std::string* error);
   void stop();
   void set_debug(bool enabled) { debug_ = enabled; }
-  bool streaming() const;
-  AudioSnapshot latest_snapshot() const;
+  int activity_fd() const { return activity_fd_; }
+  plainroot_audio_snapshot_v1 metadata() const;
+  bool read(AudioSnapshot& result, bool waveform) const;
 
  private:
   bool create(std::string* error);
 
   plainroot_audio_capture* capture_ = nullptr;
+  int activity_fd_ = -1;
   std::uint32_t spectrum_bins_ = 2048;
   int autosensitivity_ = 1;
   double noise_reduction_ = 0.35;

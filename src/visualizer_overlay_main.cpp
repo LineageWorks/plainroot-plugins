@@ -7,6 +7,7 @@
 #include "plugins/canvas_theme.hpp"
 #include "plugins/plugin_loader.hpp"
 #include "plugins/wayland_plugin_host.hpp"
+#include "wayland/overlay_event_wait.hpp"
 #include "wayland/overlay_surfaces.hpp"
 #include "wayland/wayland_outputs.hpp"
 
@@ -30,9 +31,9 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <poll.h>
+#include <sys/eventfd.h>
 #include <string>
-#include <thread>
+#include <unistd.h>
 #include <tuple>
 #include <utility>
 
@@ -41,10 +42,31 @@ extern "C" const plainroot_plugin_descriptor_v1* plainroot_plugin_query_v1();
 namespace {
 
 namespace desktop = plainroot::plugins::desktop;
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
 
 volatile std::sig_atomic_t stop_requested = 0;
+volatile std::sig_atomic_t stop_notification_fd = -1;
 
-void stop_handler(int) { stop_requested = 1; }
+void stop_handler(int) {
+  const int saved_errno = errno;
+  stop_requested = 1;
+  if (stop_notification_fd >= 0) {
+    const std::uint64_t value = 1;
+    (void)write(stop_notification_fd, &value, sizeof(value));
+  }
+  errno = saved_errno;
+}
+
+class StopNotification {
+ public:
+  StopNotification() { stop_notification_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC); }
+  ~StopNotification() {
+    const int fd = stop_notification_fd;
+    stop_notification_fd = -1;
+    if (fd >= 0) close(fd);
+  }
+};
 
 struct SettingsNotifications {
   bool visualizer_changed = false;
@@ -260,6 +282,8 @@ class OverlayRuntime final {
       plugin_settings_["view"] = preset->widget_script.string();
       set_placement_settings(*preset, output->second, plugin_settings_);
     }
+    const auto& view = plugin_settings_.at("view");
+    uses_waveform_ = view == "wave" || view == "wave_line";
 
     plainroot_plugin_canvas_theme_v1 theme{};
     theme.struct_size = sizeof(theme);
@@ -292,36 +316,19 @@ class OverlayRuntime final {
     return true;
   }
 
-  bool wait_for_wayland_events(int timeout_ms, std::string* error) {
-    auto* display = outputs_.display();
-    if (display == nullptr) return true;
-    if (wl_display_dispatch_pending(display) < 0) {
-      if (error != nullptr) *error = "Wayland pending-event dispatch failed";
-      return false;
-    }
-    const int fd = wl_display_get_fd(display);
-    if (fd < 0) {
-      if (error != nullptr) *error = "unable to get Wayland display file descriptor";
-      return false;
-    }
-    struct pollfd descriptor {fd, POLLIN, 0};
-    const int result = poll(&descriptor, 1, timeout_ms);
-    if (result < 0) {
-      if (errno == EINTR) return true;
-      if (error != nullptr) *error = "Wayland event wait failed";
-      return false;
-    }
-    if (result == 0) return true;
-    if ((descriptor.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
-      if (error != nullptr) *error = "Wayland display connection was closed";
-      return false;
-    }
-    if ((descriptor.revents & POLLIN) != 0 && wl_display_dispatch(display) < 0) {
-      if (errno == EINTR) return true;
-      if (error != nullptr) *error = "Wayland event dispatch failed";
-      return false;
-    }
-    return true;
+  wl_display* display() const { return outputs_.display(); }
+
+  int audio_fd() const {
+    return capture_started_ && surfaces_.ready_for_plugin_frame() ? capture_->activity_fd() : -1;
+  }
+
+  Clock::time_point next_deadline() const {
+    if (!capture_) return Clock::time_point::max();
+    if (!capture_started_) return next_capture_retry_;
+    if (!surfaces_.ready_for_plugin_frame()) return Clock::time_point::max();
+    if (capture_->activity_fd() < 0) return Clock::now() + 16ms;
+    if (fading_since_) return next_fade_frame_;
+    return last_audio_.has_value() ? *last_audio_ + audio_timeout : Clock::time_point::max();
   }
 
   bool update_placement(const desktop::Widget& widget, std::string* error) {
@@ -331,38 +338,74 @@ class OverlayRuntime final {
     if (output == outputs_.outputs().end()) return true;
     auto settings = plugin_settings_;
     set_placement_settings(widget, output->second, settings);
+    if (settings == plugin_settings_) return true;
     if (!plugin_runtime_->reconfigure_builtin(settings, error)) return false;
     plugin_settings_ = std::move(settings);
+    dirty_ = true;
     return true;
   }
 
   bool render_frame(std::string* error) {
-    if (capture_ && !capture_started_ && std::chrono::steady_clock::now() >= next_capture_retry_) {
+    const auto now = Clock::now();
+    if (capture_ && !capture_started_ && now >= next_capture_retry_) {
       std::string ignored;
       capture_started_ = capture_->start(&ignored);
-      next_capture_retry_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+      next_capture_retry_ = now + 3s;
     }
     if (renderer_ == nullptr || plugin_runtime_ == nullptr || capture_ == nullptr ||
         !surfaces_.ready_for_plugin_frame())
       return true;
-    const auto snapshot = capture_->latest_snapshot();
+    const int fd = audio_fd();
+    if (fd >= 0) {
+      eventfd_t discarded{};
+      (void)eventfd_read(fd, &discarded);
+    }
+    const auto metadata = capture_->metadata();
+    const bool active = metadata.is_streaming && !metadata.is_silent;
+    if (!metadata.is_streaming) audio_sequence_ = metadata.sequence;
+    if (active && metadata.sequence != audio_sequence_ && capture_->read(snapshot_, uses_waveform_)) {
+      audio_sequence_ = metadata.sequence;
+      last_audio_ = now;
+      fading_since_.reset();
+      dirty_ = true;
+    } else if (last_audio_ && !fading_since_ &&
+               (!active || now >= *last_audio_ + audio_timeout)) {
+      fading_since_ = now;
+      next_fade_frame_ = now;
+    }
+    if (fading_since_ && now >= next_fade_frame_) {
+      const auto elapsed = now - *fading_since_;
+      if (elapsed >= fade_duration) {
+        last_audio_.reset();
+        fading_since_.reset();
+        snapshot_.spectrum.clear();
+        std::fill(snapshot_.waveform.begin(), snapshot_.waveform.end(), 0.0F);
+      } else {
+        const double fraction = std::chrono::duration<double>(fade_duration - elapsed).count() /
+                                std::chrono::duration<double>(fade_duration).count();
+        const auto scale = fraction / last_fade_fraction_;
+        for (auto& value : snapshot_.spectrum) value *= scale;
+        for (auto& value : snapshot_.waveform) value *= static_cast<float>(scale);
+        last_fade_fraction_ = fraction;
+        next_fade_frame_ = now + 16ms;
+      }
+      dirty_ = true;
+    }
+    if (!fading_since_) last_fade_fraction_ = 1.0;
+    if (!dirty_) return true;
+    if (uses_waveform_ && snapshot_.waveform.empty())
+      snapshot_.waveform.resize(PLAINROOT_AUDIO_WAVEFORM_FRAMES, 0.0F);
     double audio_level = 0.0;
-    for (const auto value : snapshot.spectrum)
+    for (const auto value : snapshot_.spectrum)
       if (std::isfinite(value)) audio_level = std::max(audio_level, value);
-    const auto timestamp = snapshot.timestamp_ns != 0
-                               ? snapshot.timestamp_ns
-                               : static_cast<std::uint64_t>(
-                                     std::chrono::duration_cast<
-                                         std::chrono::nanoseconds>(
-                                         std::chrono::steady_clock::now()
-                                             .time_since_epoch())
-                                         .count());
+    const auto timestamp = static_cast<std::uint64_t>(std::chrono::duration_cast<
+        std::chrono::nanoseconds>(now.time_since_epoch()).count());
     plainroot_plugin_frame_v1 frame{
         sizeof(plainroot_plugin_frame_v1), timestamp, audio_level,
-        snapshot.spectrum.data(),
-        static_cast<std::uint32_t>(snapshot.spectrum.size()),
-        snapshot.spectrum_channels, snapshot.waveform.data(),
-        static_cast<std::uint32_t>(snapshot.waveform.size())};
+        snapshot_.spectrum.data(),
+        static_cast<std::uint32_t>(snapshot_.spectrum.size()),
+        snapshot_.spectrum_channels, snapshot_.waveform.data(),
+        static_cast<std::uint32_t>(snapshot_.waveform.size())};
     if (!plugin_runtime_->update(frame, error)) return false;
     plainroot::render::CommandListV2 commands;
     if (!plugin_runtime_->render(frame, &commands, error) ||
@@ -374,6 +417,7 @@ class OverlayRuntime final {
       return false;
     }
     presented_ = true;
+    dirty_ = false;
     return true;
   }
 
@@ -408,11 +452,21 @@ class OverlayRuntime final {
   std::unique_ptr<plainroot::plugins::PluginRuntime> plugin_runtime_;
   std::unique_ptr<plainroot::audio::PipeWireCapture> capture_;
   std::unique_ptr<plainroot::graphics::VulkanRenderer> renderer_;
+  plainroot::audio::AudioSnapshot snapshot_;
   std::uint64_t output_revision_ = 0;
-  std::chrono::steady_clock::time_point next_capture_retry_{};
+  std::uint64_t audio_sequence_ = 0;
+  static constexpr auto audio_timeout = 250ms;
+  static constexpr auto fade_duration = 200ms;
+  Clock::time_point next_capture_retry_{};
+  Clock::time_point next_fade_frame_{};
+  std::optional<Clock::time_point> last_audio_;
+  std::optional<Clock::time_point> fading_since_;
+  double last_fade_fraction_ = 1.0;
+  bool uses_waveform_ = false;
   bool capture_started_ = false;
   bool waiting_for_output_ = false;
   bool presented_ = false;
+  bool dirty_ = true;
   bool debug_ = false;
 };
 
@@ -458,6 +512,11 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "plainroot-audio-visualizer-overlay: %s\n", error.what());
     return 1;
   }
+  const StopNotification stop_notification;
+  if (stop_notification_fd < 0) {
+    std::fputs("plainroot-audio-visualizer-overlay: unable to create signal notification\n", stderr);
+    return 1;
+  }
   struct sigaction action {};
   action.sa_handler = stop_handler;
   sigemptyset(&action.sa_mask);
@@ -493,6 +552,7 @@ int main(int argc, char** argv) {
   }
 
   plainroot::audio::VisualizerProcessLock visualizer_lock;
+  plainroot::wayland::OverlayEventWait events;
   std::unique_ptr<OverlayRuntime> runtime;
   VisualizerPreferences preferences;
   bool have_preferences = false;
@@ -512,7 +572,6 @@ int main(int argc, char** argv) {
   };
 
   while (stop_requested == 0) {
-    (void)g_main_context_iteration(nullptr, FALSE);
     if (settings_client) plainroot_settings_client_dispatch_v1(settings_client.get());
     const auto now = std::chrono::steady_clock::now();
     if (preset) {
@@ -620,19 +679,25 @@ int main(int argc, char** argv) {
       surface_reported = true;
     }
 
-    if (runtime != nullptr) {
-      std::string dispatch_error;
-      if (!runtime->wait_for_wayland_events(16, &dispatch_error)) {
-        report_wait("Wayland connection failed: " + dispatch_error);
-        runtime.reset();
-        retry_lock = true;
-        active_logged = false;
-        next_runtime_retry = std::chrono::steady_clock::now() +
-                             std::chrono::seconds(2);
-      }
-    } else {
-      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    auto deadline = runtime ? runtime->next_deadline() : Clock::time_point::max();
+    if (refresh_preferences)
+      deadline = std::min(deadline, next_settings_retry);
+    if (!runtime && retry_lock)
+      deadline = std::min(deadline, std::max(next_runtime_retry, next_lock_retry));
+    bool stop = false;
+    std::string dispatch_error;
+    if (!events.wait(runtime ? runtime->display() : nullptr,
+                     runtime ? runtime->audio_fd() : -1,
+                     placement_fd, stop_notification_fd, deadline, stop,
+                     &dispatch_error)) {
+      report_wait(dispatch_error);
+      if (!runtime) return 1;
+      runtime.reset();
+      retry_lock = true;
+      active_logged = false;
+      next_runtime_retry = Clock::now() + 2s;
     }
+    if (stop) break;
   }
   return 0;
 }

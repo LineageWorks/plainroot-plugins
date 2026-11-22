@@ -18,7 +18,7 @@ dl_dep = cc.find_library('dl', required: false)
 wayland_dep = dependency('wayland-client', version: '>= 1.22')
 wayland_adapter_dep = dependency('plainroot-wayland')
 vulkan_dep = dependency('vulkan', version: '>= 1.2')
-audio_dep = dependency('plainroot-audio', version: '>= 0.1.0')
+audio_dep = dependency('plainroot-audio', version: '>= 0.1.1')
 render_dep = dependency('plainroot-render', version: '>= 0.1.0')
 gfx_vulkan_dep = dependency('plainroot-gfx-vulkan', version: '>= 0.1.0')
 settings_client_dep = dependency('plainroot-settings-client', version: '>= 0.1.0')
@@ -152,6 +152,7 @@ visualizer_overlay = executable(
     'src/plugins/plugin_loader.cpp',
     'src/plugins/sound_visualizer.c',
     'src/plugins/wayland_plugin_host.cpp',
+    'src/wayland/overlay_event_wait.cpp',
     'src/wayland/wayland_outputs.cpp',
     'src/wayland/overlay_surfaces.cpp',
     xdg_shell_code,

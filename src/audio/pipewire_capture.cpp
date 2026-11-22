@@ -1,17 +1,8 @@
 #include "pipewire_capture.hpp"
 
-#include <plainroot/audio/audio.h>
-
 #include <array>
 
 namespace plainroot::audio {
-
-namespace {
-
-constexpr std::size_t max_spectrum_values =
-    PLAINROOT_AUDIO_MAX_SPECTRUM_BINS * 2u;
-
-}  // namespace
 
 PipeWireCapture::~PipeWireCapture() {
   stop();
@@ -82,6 +73,7 @@ bool PipeWireCapture::create(std::string* error) {
     return false;
   }
   plainroot_audio_capture_set_debug_v1(capture_, debug_ ? 1u : 0u);
+  activity_fd_ = plainroot_audio_capture_activity_fd_v1(capture_);
   return true;
 }
 
@@ -100,42 +92,33 @@ void PipeWireCapture::stop() {
   plainroot_audio_capture_stop_v1(capture_);
   plainroot_audio_capture_destroy_v1(capture_);
   capture_ = nullptr;
+  activity_fd_ = -1;
 }
 
-AudioSnapshot PipeWireCapture::latest_snapshot() const {
-  AudioSnapshot result;
-  if (capture_ == nullptr) return result;
-  std::array<float, PLAINROOT_AUDIO_WAVEFORM_FRAMES> waveform{};
-  std::array<double, max_spectrum_values> spectrum{};
+bool PipeWireCapture::read(AudioSnapshot& result, bool waveform) const {
+  if (capture_ == nullptr) return false;
+  result.waveform.resize(waveform ? PLAINROOT_AUDIO_WAVEFORM_FRAMES : 0);
+  result.spectrum.resize(spectrum_bins_ * 2u);
   plainroot_audio_snapshot_v1 snapshot{};
   snapshot.struct_size = sizeof(snapshot);
   if (plainroot_audio_capture_read_v1(
-          capture_, nullptr, 0, waveform.data(), waveform.size(), spectrum.data(),
-          spectrum.size(), &snapshot) != PLAINROOT_AUDIO_RESULT_OK)
-    return result;
-  result.waveform.assign(waveform.begin(),
-                         waveform.begin() + snapshot.waveform_frames);
-  const auto spectrum_values = static_cast<std::size_t>(snapshot.spectrum_bins) *
-                               snapshot.spectrum_channels;
-  result.spectrum.assign(spectrum.begin(), spectrum.begin() + spectrum_values);
+          capture_, nullptr, 0, waveform ? result.waveform.data() : nullptr,
+          result.waveform.size(), result.spectrum.data(), result.spectrum.size(),
+          &snapshot) != PLAINROOT_AUDIO_RESULT_OK)
+    return false;
+  if (waveform) result.waveform.resize(snapshot.waveform_frames);
+  result.spectrum.resize(snapshot.spectrum_bins * snapshot.spectrum_channels);
   result.spectrum_channels = snapshot.spectrum_channels;
-  result.sequence = snapshot.sequence;
-  result.timestamp_ns = snapshot.timestamp_ns;
-  result.silent = snapshot.is_silent != 0;
-  result.underrun = snapshot.has_underrun != 0;
-  return result;
+  return true;
 }
 
-bool PipeWireCapture::streaming() const {
-  if (capture_ == nullptr) return false;
-  std::array<float, PLAINROOT_AUDIO_WAVEFORM_FRAMES> waveform{};
-  std::array<double, max_spectrum_values> spectrum{};
+plainroot_audio_snapshot_v1 PipeWireCapture::metadata() const {
   plainroot_audio_snapshot_v1 snapshot{};
   snapshot.struct_size = sizeof(snapshot);
-  (void)plainroot_audio_capture_read_v1(
-      capture_, nullptr, 0, waveform.data(), waveform.size(), spectrum.data(),
-      spectrum.size(), &snapshot);
-  return snapshot.is_streaming != 0;
+  if (capture_ != nullptr)
+    (void)plainroot_audio_capture_read_v1(
+        capture_, nullptr, 0, nullptr, 0, nullptr, 0, &snapshot);
+  return snapshot;
 }
 
 }  // namespace plainroot::audio
