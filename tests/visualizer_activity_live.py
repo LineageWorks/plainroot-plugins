@@ -1,6 +1,7 @@
 """Verify visualizer presentation with generated WAVs and a private PipeWire server."""
 
 from array import array
+import argparse
 from contextlib import contextmanager
 import json
 import math
@@ -8,13 +9,17 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import time
 import wave
 
-if len(sys.argv) != 2:
-    raise SystemExit("Usage: visualizer_activity_live.py WORKSPACE_BUILD")
-build = Path(sys.argv[1]).resolve()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("build", type=Path)
+parser.add_argument("--measure-seconds", type=int, default=0)
+parser.add_argument("--include-preset", action="store_true")
+args = parser.parse_args()
+if not 0 <= args.measure_seconds <= 120:
+    parser.error("measurement duration must be between 0 and 120 seconds")
+build = args.build.resolve()
 runtime_path = os.environ.get("XDG_RUNTIME_DIR")
 if not runtime_path or runtime_path != os.environ.get("PLAINROOT_DEBUG_SESSION_RUNTIME_DIR"):
     raise SystemExit("Run the visualizer test inside an isolated PlainrootDE debug session.")
@@ -22,19 +27,32 @@ runtime = Path(runtime_path)
 source = Path(__file__).resolve().parents[1]
 env = {**os.environ, "PIPEWIRE_REMOTE": "pipewire-0", "PIPEWIRE_RUNTIME_DIR": str(runtime)}
 env.pop("PIPEWIRE_CONFIG_NAME", None)
+primary_sink = "plainroot-benchmark-sink"
+secondary_sink = "plainroot-benchmark-secondary"
 conf = runtime / "pipewire" / "pipewire.conf.d"
 conf.mkdir(parents=True, exist_ok=True)
 shutil.copyfile("/usr/share/pipewire/pipewire.conf", conf.parent / "pipewire.conf")
 (conf / "70-widget-fixture.conf").write_text("""
-context.objects = [{
-  factory = adapter
-  args = {
-    factory.name = support.null-audio-sink
-    node.name = plainroot-benchmark-sink
-    media.class = Audio/Sink
-    audio.position = [ FL FR ]
+context.objects = [
+  { factory = adapter
+    args = {
+      factory.name = support.null-audio-sink
+      node.name = plainroot-benchmark-sink
+      media.class = Audio/Sink
+      priority.session = 1500
+      audio.position = [ FL FR ]
+    }
   }
-}]
+  { factory = adapter
+    args = {
+      factory.name = support.null-audio-sink
+      node.name = plainroot-benchmark-secondary
+      media.class = Audio/Sink
+      priority.session = 500
+      audio.position = [ FL FR ]
+    }
+  }
+]
 """)
 server = {**env, "PIPEWIRE_CONFIG_DIR": str(conf.parent)}
 for name, amplitude in [("silent", 0), ("signal", 15000)]:
@@ -42,7 +60,7 @@ for name, amplitude in [("silent", 0), ("signal", 15000)]:
         audio.setparams((1, 2, 48000, 0, "NONE", ""))
         data = array("h", (int(amplitude * math.sin(2 * math.pi * 440 * i / 48000))
                            for i in range(4800))).tobytes()
-        audio.writeframes(data * 150)
+        audio.writeframes(data * max(150, (args.measure_seconds + 8) * 10))
 
 @contextmanager
 def running(args, name, env=env):
@@ -76,61 +94,136 @@ def dump():
         return []
 
 def sound_ready():
-    return any(node.get("info", {}).get("props", {}).get("node.name") ==
-               "plainroot-benchmark-sink" for node in dump())
+    names = {node.get("info", {}).get("props", {}).get("node.name") for node in dump()}
+    return {primary_sink, secondary_sink} <= names
 
 @contextmanager
 def audio_server():
-    with running(["pipewire"], "fixture-pipewire.log", server):
+    with running(["pipewire"], "fixture-pipewire.log", server) as pipewire:
         until(sound_ready, "Private PipeWire sink did not appear")
-        with running(["wireplumber", "--profile", "policy"], "fixture-wireplumber.log"):
+        with running(["wireplumber", "--profile", "policy"], "fixture-wireplumber.log") as wireplumber:
             until(lambda: len(dump()) > 30, "WirePlumber did not connect")
-            yield
+            yield pipewire, wireplumber
 
-preset = json.loads((source / "config/desktop.json").read_text())
-preset["widgets"] = preset["widgets"][-1:]
+desktop_preset = json.loads((source / "config/desktop.json").read_text())
+visualizer = desktop_preset["widgets"][-1]
 config = runtime / "visualizer.json"
-config.write_text(json.dumps(preset))
-profile_path = runtime / "overlay.log"
+overlay_binary = build / "plainroot-plugins/plainroot-audio-visualizer-overlay"
+trace = {**env, "PLAINROOT_PROFILE_RENDER_STAGES": "1"}
 
-def frames():
-    return profile_path.read_text().count("stage=present_call ")
+def frames(log):
+    return (runtime / log).read_text().count("stage=present_call ")
 
 def capture_state():
     return [node["info"]["state"] for node in dump()
             if node.get("info", {}).get("props", {}).get("node.name") == "plainroot-audio-capture"]
 
-def play(name):
-    return running(["pw-play", "--target", "plainroot-benchmark-sink", str(runtime / f"{name}.wav")],
+def play(name, target=primary_sink):
+    return running(["pw-play", "--target", target, str(runtime / f"{name}.wav")],
                    "fixture-play.log")
 
-with running([build / "plainroot-plugins/plainroot-audio-visualizer-overlay", "--debug",
-              "--config", config, "--worker", "visualizer"], profile_path.name,
-             {**env, "PLAINROOT_PROFILE_RENDER_STAGES": "1"}) as overlay:
-    until(lambda: frames() > 0, "The disconnected overlay never presented")
-    initial = frames()
-    time.sleep(1)
-    print("disconnected frames", frames() - initial, flush=True)
-    assert frames() == initial
-    with audio_server():
-        with play("silent"):
-            until(lambda: capture_state() == ["running"], "The private capture never started")
-            initial = frames()
-            time.sleep(2)
-            print("silent frames", frames() - initial, flush=True)
-            assert frames() == initial
-        initial = frames()
-        with play("signal"):
-            until(lambda: frames() > initial + 10, "The overlay did not respond to audio")
-            print("active frames", frames() - initial, flush=True)
+
+def desktop_test():
+    log = "overlay.log"
+    config.write_text(json.dumps({"version": 1, "widgets": [visualizer]}))
+    with running([overlay_binary, "--config", config, "--worker", "visualizer"], log, trace):
+        until(lambda: frames(log) > 0, "The disconnected overlay never presented")
+        assert_idle(log, "disconnected")
+        with audio_server():
+            with play("silent"):
+                until(lambda: capture_state() == ["running"], "The private capture never started")
+                assert_idle(log, "silent")
+            initial = frames(log)
+            with play("signal"):
+                responds(log, initial, "active")
+            time.sleep(1)
+            assert_idle(log, "settled")
         time.sleep(1)
-        initial = frames()
-        time.sleep(1)
-        print("settled frames", frames() - initial, flush=True)
-        assert frames() == initial
+        initial = frames(log)
+        with audio_server():
+            with play("signal"):
+                responds(log, initial, "server recovery")
+
+
+def assert_idle(log, label):
+    initial = frames(log)
     time.sleep(1)
-    initial = frames()
-    with audio_server():
-        with play("signal"):
-            until(lambda: frames() > initial + 10, "The overlay did not recover after the PipeWire server restarted")
-            print("server recovery frames", frames() - initial, flush=True)
+    current = frames(log)
+    print(label, "frames", current - initial, flush=True)
+    assert current == initial
+
+
+def responds(log, initial, label):
+    until(lambda: frames(log) > initial + 10, f"The overlay did not respond during {label}")
+    print(label, "frames", frames(log) - initial, flush=True)
+
+
+def standalone_test():
+    cli = build / "plainroot-cli/plainroot-ctl"
+    log = "standalone.log"
+
+    def setting(*arguments):
+        subprocess.run([cli, *arguments], check=True, env=env, stdout=subprocess.DEVNULL)
+
+    outputs = json.loads(subprocess.check_output(["hyprctl", "-j", "monitors"], env=env))
+    setting("settings", "set", "default-output", outputs[0]["name"])
+    setting("visualizer", "set", "view", "wave_line")
+    setting("visualizer", "set", "enabled", "on")
+    try:
+        with audio_server():
+            with running([overlay_binary, "--debug"], log, trace):
+                until(lambda: frames(log) > 0, "Standalone visualizer never presented")
+                initial = frames(log)
+                with play("signal"):
+                    responds(log, initial, "standalone wave")
+                setting("visualizer", "set", "source", "output-monitor", secondary_sink)
+                until(lambda: (runtime / log).read_text().count("phase=create-device ") >= 2,
+                      "Standalone visualizer did not load the changed source")
+                with play("signal", secondary_sink):
+                    until(lambda: capture_state() == ["running"], "Changed source never started")
+                    responds(log, frames(log), "standalone source change")
+                time.sleep(1)
+                assert_idle(log, "standalone settled")
+    finally:
+        setting("visualizer", "set", "enabled", "off")
+        setting("visualizer", "set", "source", "default")
+
+
+def measure(seconds):
+    from widget_performance_live import sample, seed_weather, wait_for, widget_layers
+
+    compositor = int((runtime / "nested-hyprland.pid").read_text())
+    unprofiled = {**env, "PLAINROOT_PROFILE_RENDER": "0", "PLAINROOT_PROFILE_RENDER_STAGES": "0"}
+    if args.include_preset:
+        seed_weather(Path(env["XDG_CACHE_HOME"]))
+        unprofiled.update(https_proxy="http://127.0.0.1:9", no_proxy="")
+    layouts = [(24, False), (512, False)]
+    if args.include_preset:
+        layouts.append((24, True))
+    with audio_server() as (pipewire, wireplumber):
+        # Reset the overlay and analyzer between density runs.
+        for bars, whole_preset in layouts:
+            widget = {**visualizer, "settings": {**visualizer["settings"], "bar_count": bars}}
+            if bars > 24:
+                widget["bounds_percent"] = {**widget["bounds_percent"], "width": 85.0}
+            widgets = [*desktop_preset["widgets"][:-1], widget] if whole_preset else [widget]
+            config.write_text(json.dumps({"version": 1, "widgets": widgets}))
+            command = ([build / "plainroot-plugins/plainroot-pluginsd", "--run"]
+                       if whole_preset else [overlay_binary, "--worker", "visualizer"])
+            with running([*command, "--config", config], "overlay-measure.log", unprofiled) as process:
+                wait_for(lambda: len(widget_layers()) == len(widgets), "visualizer test surfaces did not map")
+                pids = sorted({process.pid, *(entry["pid"] for entry in widget_layers())})
+                for track in ("silent", "signal"):
+                    with play(track):
+                        until(lambda: capture_state() == ["running"], "The private capture never started")
+                        time.sleep(2)
+                        metrics = sample([*pids, pipewire.pid, wireplumber.pid, compositor], seconds)
+                        print(json.dumps({"track": track, "bars": bars, "seconds": seconds,
+                                          "whole_preset": whole_preset, "processes": metrics}), flush=True)
+
+
+if args.measure_seconds:
+    measure(args.measure_seconds)
+else:
+    desktop_test()
+    standalone_test()
