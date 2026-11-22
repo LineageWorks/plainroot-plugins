@@ -156,9 +156,6 @@ msgstr "קו רוחב"
 msgid "Longitude"
 msgstr "קו אורך"
 
-msgid "Number of bars"
-msgstr "מספר עמודות"
-
 msgid "Cancel"
 msgstr "ביטול"
 
@@ -189,3 +186,59 @@ msgstr "בחרו וידג׳ט. לחצו על F2 כדי לפתוח את ההגד�
 #: src/desktop/hyprland_edit_workspace.cpp:299
 msgid "Could not open the widget edit workspace."
 msgstr "לא ניתן היה לפתוח את סביבת העבודה לעריכת הווידג׳טים."
+
+msgid "Visualizer view"
+msgstr "סגנון תצוגה"
+
+msgid "Audio source"
+msgstr "מקור שמע"
+
+msgid "Bars or frequency bins"
+msgstr "עמודות או תאי תדר"
+
+msgid "Spectrum Waves uses 2 to 256 frequency bins."
+msgstr "גלי ספקטרום משתמשים בין 2 ל־256 תאי תדר."
+
+msgid "Gain"
+msgstr "הגבר"
+
+msgid "From 0 to 10. Leave blank to use session gain."
+msgstr "מ־0 עד 10. אפשר להשאיר ריק כדי להשתמש בהגבר ההפעלה."
+
+msgid "Accent color"
+msgstr "צבע הדגשה"
+
+msgid "Use #RRGGBB or leave blank to use the session accent."
+msgstr "יש להזין #RRGGBB או להשאיר ריק כדי להשתמש בצבע ההדגשה של ההפעלה."
+
+msgid "Bars"
+msgstr "עמודות"
+
+msgid "Wave"
+msgstr "גל"
+
+msgid "Wave Line"
+msgstr "קו גל"
+
+msgid "Spectrum Waves"
+msgstr "גלי ספקטרום"
+
+msgid "Session audio source"
+msgstr "מקור השמע של ההפעלה"
+
+msgid "Default output audio"
+msgstr "שמע של פלט ברירת המחדל"
+
+#, c-format
+msgid "Input: %s"
+msgstr "קלט: %s"
+
+#, c-format
+msgid "Output: %s"
+msgstr "פלט: %s"
+
+msgid "Enter a gain from 0 to 10."
+msgstr "יש להזין הגבר בין 0 ל־10."
+
+msgid "Enter a color in #RRGGBB format."
+msgstr "יש להזין צבע בתבנית #RRGGBB."

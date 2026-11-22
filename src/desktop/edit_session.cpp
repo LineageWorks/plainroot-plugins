@@ -185,7 +185,7 @@ void EditSession::configure(const Widget& settings) {
   updated.location = settings.location;
   updated.latitude = settings.latitude;
   updated.longitude = settings.longitude;
-  updated.bar_count = settings.bar_count;
+  updated.visualizer = settings.visualizer;
   auto saved_path = destination_;
   auto pending = reconfigured_;
   auto selected = widget->id;

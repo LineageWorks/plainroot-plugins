@@ -2,9 +2,11 @@
 
 #include "editor.hpp"
 
+#include <plainroot/audio/audio.h>
 #include <plainroot/ui/widgets.h>
 
 #include <array>
+#include <memory>
 #include <string_view>
 
 namespace plainroot::plugins::desktop {
@@ -22,11 +24,23 @@ class SettingsDialog final {
     plainroot_ui_widget* group = nullptr;
     plainroot_ui_widget* input = nullptr;
   };
+  struct AudioSourceOption {
+    std::optional<VisualizerSource> source;
+    plainroot_ui_widget* item;
+    std::string label;
+  };
 
   bool build(const Widget& widget);
   bool add_field(plainroot_ui_widget* form, size_t index, std::string_view name,
-                 std::string_view value, uint32_t limit, bool numeric);
+                 std::string_view value, uint32_t limit, bool ltr,
+                 std::string_view hint = {});
   bool add_clock_format(plainroot_ui_widget* form, const Widget& widget);
+  bool add_visualizer_fields(plainroot_ui_widget* form, const VisualizerOptions& options);
+  bool add_audio_source(std::optional<VisualizerSource> source, std::string_view name);
+  void discover_audio_sources();
+  void append_audio_sources(const plainroot_audio_source_list* sources);
+  void select_audio_source(plainroot_ui_widget* item);
+  void update_visualizer_fields();
   void submit();
   bool read(Widget& widget);
   void show_error(std::string_view message);
@@ -36,7 +50,11 @@ class SettingsDialog final {
   plainroot_ui_widget* root_ = nullptr;
   plainroot_ui_widget* error_ = nullptr;
   plainroot_ui_widget* initial_focus_ = nullptr;
-  std::array<Field, 3> fields_{};
+  std::array<Field, 5> fields_{};
+  plainroot_ui_widget* source_menu_ = nullptr;
+  std::vector<AudioSourceOption> audio_sources_;
+  size_t selected_source_ = 0;
+  std::shared_ptr<SettingsDialog*> discovery_;
   std::optional<Widget> widget_;
   ConfigureWidget save_;
   std::atomic<bool>* dialog_or_restack_ = nullptr;

@@ -25,6 +25,7 @@ settings_client_dep = dependency('plainroot-settings-client', version: '>= 0.1.0
 audio_visualizer_dep = dependency('plainroot-audio-visualizer', version: '>= 0.1.0')
 canvas_lua_dep = dependency('plainroot-canvas-lua', version: '>= 0.2.0')
 glib_dep = dependency('glib-2.0')
+gio_dep = dependency('gio-2.0')
 core_dep = dependency('plainroot-core', version: '>= 0.3.0')
 ui_dep = dependency('plainroot-ui', version: '>= 0.28.0')
 config_dep = dependency('plainroot-config', version: '>= 0.2.0')
@@ -75,8 +76,8 @@ desktop_host = executable(
    'src/desktop/editor.cpp', 'src/desktop/settings_dialog.cpp', 'src/desktop/edit_session.cpp',
    'src/desktop/hyprland_edit_workspace.cpp', 'src/desktop/daemon_control.cpp'],
   dependencies: [desktop_dep, i18n_dep, toolkit_dep, toolkit_lua_dep, net_dep,
-                 canvas_lua_dep, ui_dep, glib_dep, sqlite_dep, threads_dep,
-                 render_dep, wayland_adapter_dep, systemd_dep],
+                 canvas_lua_dep, ui_dep, glib_dep, gio_dep, sqlite_dep, threads_dep,
+                 render_dep, wayland_adapter_dep, systemd_dep, audio_dep],
   install: true,
 )
 test('preconfigured desktop widgets', desktop_host,

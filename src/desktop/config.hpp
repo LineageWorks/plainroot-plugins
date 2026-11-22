@@ -1,14 +1,38 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace plainroot::plugins::desktop {
 
 enum class Kind { clock, weather, visualizer };
+enum class VisualizerView : std::size_t { bars, wave, wave_line, spectrum_waves };
+
+inline constexpr std::array<std::string_view, 4> visualizer_views{
+    "bars", "wave", "wave_line", "spectrum_waves"};
+inline constexpr std::array<std::string_view, 3> visualizer_sources{
+    "default", "input", "output-monitor"};
+
+struct VisualizerSource {
+  std::size_t kind{};
+  std::string node;
+  bool operator==(const VisualizerSource&) const = default;
+};
+
+struct VisualizerOptions {
+  int bar_count{};
+  VisualizerView view = VisualizerView::bars;
+  std::optional<VisualizerSource> source;
+  std::optional<double> gain;
+  std::string accent_color;
+};
+
+bool valid_visualizer_accent(std::string_view value);
 
 struct Bounds {
   int x{}, y{}, width{}, height{};
@@ -28,7 +52,7 @@ struct Widget {
   std::string time_format;
   std::string location;
   double latitude{}, longitude{};
-  int bar_count{};
+  VisualizerOptions visualizer;
   std::filesystem::path service_script, widget_script;
 };
 

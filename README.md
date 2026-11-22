@@ -85,10 +85,21 @@ Shift+arrow resizes. Click a widget's remove icon or select it and press Delete
 to save its removal from the desktop. The widget remains available in the
 panel picker. Removing the last widget exits edit mode. Escape cancels an
 active drag or exits edit mode. Use the settings icon or select a widget and
-press F2 to open its configuration. Clock offers 12- and 24-hour display,
-Weather uses a location name and decimal latitude and longitude, and Sound
-visualizer supports 1 to 1024 bars. Save updates the changed widget and
-preserves its placement. Cancel leaves its settings as they were.
+press F2 to open its configuration. Clock offers 12- and 24-hour display.
+Weather uses a location name and decimal latitude and longitude. Sound
+visualizer offers Bars, Wave, Wave Line, and Spectrum Waves. Bars supports
+1 to 1024 bars and Spectrum Waves uses 2 to 256 frequency bins. The widget can
+use the session audio source, the default output, or a detected PipeWire
+input or output. Optional gain and accent color override the session values
+for the desktop widget. Save updates the changed widget and preserves its
+placement. Cancel leaves its settings as they were.
+
+The layout JSON stores the visualizer options in `settings`. A layout with
+only `"bar_count": 24` uses Bars and inherits the session source, gain, and
+accent color. Optional keys are `view` (`bars`, `wave`, `wave_line`,
+`spectrum_waves`), `gain` (0 to 10), `accent_color` (`#RRGGBB`), and
+`source`. The source is an object with `kind` set to `default`, `input`,
+or `output-monitor`. The latter two also require a PipeWire `node` name.
 On Hyprland with Lua IPC, the editor opens an empty special workspace on
 the editing display and holds workspace navigation there. Select **Exit Edit**
 in the panel to return to the previous workspace. The compositor also

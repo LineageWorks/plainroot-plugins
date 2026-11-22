@@ -46,11 +46,11 @@ fs::path distributed_data() {
   return source;
 }
 
-std::string field(const json_t* node, const char* key) {
+std::string field(const json_t* node, const char* key, size_t limit = 128) {
   auto* value = json_object_get(node, key);
   const char* string = json_string_value(value);
   if (string == nullptr || json_string_length(value) == 0 ||
-      json_string_length(value) > 128 ||
+      json_string_length(value) > limit ||
       std::string_view(string).size() != json_string_length(value))
     throw std::runtime_error(std::string("invalid string field: ") + key);
   return string;
@@ -148,6 +148,18 @@ std::string read_layout(const fs::path& path) {
 
 constexpr size_t max_widgets = 16;
 
+bool valid_visualizer_accent(std::string_view value) {
+  return value.size() == 7 && value.front() == '#' &&
+      value.find_first_not_of("0123456789abcdefABCDEF", 1) == std::string_view::npos;
+}
+
+static size_t read_option(const json_t* node, const char* key, const auto& options) {
+  const auto name = field(node, key);
+  const auto match = std::find(options.begin(), options.end(), name);
+  if (match == options.end()) throw std::runtime_error(std::string("invalid option: ") + key);
+  return static_cast<size_t>(match - options.begin());
+}
+
 static void read_settings(Widget& widget, const json_t* settings) {
   switch (widget.kind) {
     case Kind::clock:
@@ -160,9 +172,28 @@ static void read_settings(Widget& widget, const json_t* settings) {
       widget.latitude = coordinate(settings, "latitude", 90.0);
       widget.longitude = coordinate(settings, "longitude", 180.0);
       break;
-    case Kind::visualizer:
-      widget.bar_count = integer(settings, "bar_count", 1, 1024);
+    case Kind::visualizer: {
+      VisualizerOptions options;
+      options.bar_count = integer(settings, "bar_count", 1, 1024);
+      if (json_object_get(settings, "view"))
+        options.view = static_cast<VisualizerView>(read_option(settings, "view", visualizer_views));
+      if (const auto* source = json_object_get(settings, "source")) {
+        const auto kind = read_option(source, "kind", visualizer_sources);
+        options.source = VisualizerSource{kind, kind == 0 ? "" : field(source, "node", 255)};
+      }
+      if (json_object_get(settings, "gain")) {
+        const auto gain = coordinate(settings, "gain", 10.0);
+        if (gain < 0.0) throw std::runtime_error("gain must be between 0 and 10");
+        options.gain = gain;
+      }
+      if (json_object_get(settings, "accent_color")) {
+        options.accent_color = field(settings, "accent_color");
+        if (!valid_visualizer_accent(options.accent_color))
+          throw std::runtime_error("accent_color must be a #RRGGBB color");
+      }
+      widget.visualizer = std::move(options);
       break;
+    }
   }
 }
 
@@ -240,7 +271,8 @@ Bounds minimum_bounds(const Widget& widget) {
   switch (widget.kind) {
     case Kind::clock: return {0, 0, 160, 96};
     case Kind::weather: return {0, 0, 272, 248};
-    case Kind::visualizer: return {0, 0, std::min(widget.bar_count * 5, 342), 32};
+    case Kind::visualizer: return {0, 0, widget.visualizer.view == VisualizerView::bars
+        ? std::min(widget.visualizer.bar_count * 5, 342) : 32, 32};
   }
   return {0, 0, 32, 32};
 }
@@ -385,9 +417,28 @@ bool save_settings(const fs::path& source, const fs::path& destination,
                               widget.location.size(), "latitude", widget.latitude,
                               "longitude", widget.longitude));
         break;
-      case Kind::visualizer:
-        values.reset(json_pack("{s:i}", "bar_count", widget.bar_count));
+      case Kind::visualizer: {
+        const auto& visualizer = widget.visualizer;
+        values.reset(json_pack("{s:i}", "bar_count", visualizer.bar_count));
+        if (!values) break;
+        for (const char* key : {"view", "source", "gain", "accent_color"})
+          json_object_del(settings, key);
+        const auto set = [&](const char* key, json_t* value) {
+          if (json_object_set_new(values.get(), key, value) != 0)
+            throw std::runtime_error("unable to write visualizer settings");
+        };
+        if (visualizer.view != VisualizerView::bars)
+          set("view", json_string(visualizer_views.at(static_cast<size_t>(visualizer.view)).data()));
+        if (visualizer.source) {
+          const auto kind = visualizer_sources.at(visualizer.source->kind);
+          set("source", visualizer.source->kind == 0 ? json_pack("{s:s}", "kind", kind.data()) :
+              json_pack("{s:s,s:s}", "kind", kind.data(), "node", visualizer.source->node.c_str()));
+        }
+        if (visualizer.gain) set("gain", json_real(*visualizer.gain));
+        if (!visualizer.accent_color.empty())
+          set("accent_color", json_string(visualizer.accent_color.c_str()));
         break;
+      }
     }
     if (!previous || !values || json_object_update(settings, values.get()) != 0)
       throw std::runtime_error("unable to write widget settings");

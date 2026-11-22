@@ -73,8 +73,8 @@ void check(const Widget& widget) {
     check_widget(widget);
     return;
   }
-  const auto bindings = evaluate_service(widget.service_script, {{"bar_count", widget.bar_count}});
-  if (bindings.at("bar_count") != std::to_string(widget.bar_count))
+  const auto bindings = evaluate_service(widget.service_script, {{"bar_count", widget.visualizer.bar_count}});
+  if (bindings.at("bar_count") != std::to_string(widget.visualizer.bar_count))
     throw std::runtime_error("visualizer service returned an invalid bar count");
   plainroot_canvas_lua_options_v1 options{};
   options.struct_size = sizeof(options);
@@ -547,7 +547,7 @@ int main(int argc, char** argv) {
         switch (widget.kind) {
           case Kind::clock: std::printf(" %s", widget.time_format.c_str()); break;
           case Kind::weather: std::printf(" %s", widget.location.c_str()); break;
-          case Kind::visualizer: std::printf(" %d", widget.bar_count); break;
+          case Kind::visualizer: std::printf(" %d", widget.visualizer.bar_count); break;
         }
         std::puts("");
       }

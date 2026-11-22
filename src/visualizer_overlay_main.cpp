@@ -160,14 +160,7 @@ bool parse_accent(const std::string& value, float* color) {
 }
 
 const char* view_name(std::uint32_t view) {
-  switch (view) {
-    case PLAINROOT_SETTINGS_VISUALIZER_VIEW_BARS: return "bars";
-    case PLAINROOT_SETTINGS_VISUALIZER_VIEW_WAVE: return "wave";
-    case PLAINROOT_SETTINGS_VISUALIZER_VIEW_WAVE_LINE: return "wave_line";
-    case PLAINROOT_SETTINGS_VISUALIZER_VIEW_SPECTRUM_WAVES:
-      return "spectrum_waves";
-    default: return nullptr;
-  }
+  return view < desktop::visualizer_views.size() ? desktop::visualizer_views[view].data() : nullptr;
 }
 
 bool make_plugin_settings(const VisualizerPreferences& preferences,
@@ -191,7 +184,9 @@ bool make_plugin_settings(const VisualizerPreferences& preferences,
   settings->clear();
   (*settings)["output"] = *selected_output;
   (*settings)["view"] = view;
-  (*settings)["bar_count"] = std::to_string(preferences.state.bar_count);
+  const auto bar_count = preferences.state.view == PLAINROOT_SETTINGS_VISUALIZER_VIEW_SPECTRUM_WAVES
+      ? std::max(2U, preferences.state.bar_count) : preferences.state.bar_count;
+  (*settings)["bar_count"] = std::to_string(bar_count);
   (*settings)["gain"] = std::to_string(preferences.state.gain);
   if (!preferences.accent_color.empty()) {
     float color[3]{};
@@ -279,7 +274,8 @@ class OverlayRuntime final {
       return true;
     }
     if (preset != nullptr) {
-      plugin_settings_["view"] = preset->widget_script.string();
+      if (preset->visualizer.view == desktop::VisualizerView::bars)
+        plugin_settings_["view"] = preset->widget_script.string();
       set_placement_settings(*preset, output->second, plugin_settings_);
     }
     const auto& view = plugin_settings_.at("view");
@@ -508,8 +504,8 @@ int main(int argc, char** argv) {
       const auto widgets = desktop::load_config(config_path);
       preset = desktop::find_widget(widgets, widget_id);
       if (preset->kind != desktop::Kind::visualizer) return 2;
-      const auto state = desktop::evaluate_service(preset->service_script, {{"bar_count", preset->bar_count}});
-      if (state.at("bar_count") != std::to_string(preset->bar_count)) return 2;
+      const auto state = desktop::evaluate_service(preset->service_script, {{"bar_count", preset->visualizer.bar_count}});
+      if (state.at("bar_count") != std::to_string(preset->visualizer.bar_count)) return 2;
     }
   } catch (const std::exception& error) {
     std::fprintf(stderr, "plainroot-audio-visualizer-overlay: %s\n", error.what());
@@ -599,10 +595,16 @@ int main(int argc, char** argv) {
         next_settings_retry = now + std::chrono::seconds(1);
       } else {
         if (preset) {
+          const auto& options = preset->visualizer;
           updated.state.enabled = 1;
-          updated.state.bar_count = static_cast<uint32_t>(preset->bar_count);
-          updated.state.view = PLAINROOT_SETTINGS_VISUALIZER_VIEW_BARS;
-          if (updated.state.struct_size == 0) updated.state.gain = 1.0;
+          updated.state.bar_count = static_cast<uint32_t>(options.bar_count);
+          updated.state.view = static_cast<uint32_t>(options.view);
+          updated.state.gain = options.gain.value_or(updated.state.struct_size ? updated.state.gain : 1.0);
+          if (options.source) {
+            updated.state.source_kind = static_cast<uint32_t>(options.source->kind);
+            updated.source_node_name = options.source->node;
+          }
+          if (!options.accent_color.empty()) updated.accent_color = options.accent_color;
           updated.output_name = preset->output;
         }
         refresh_preferences = false;

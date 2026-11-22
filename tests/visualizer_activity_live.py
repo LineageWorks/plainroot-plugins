@@ -145,6 +145,36 @@ def desktop_test():
                 responds(log, initial, "server recovery")
 
 
+def desktop_override_test():
+    from widget_performance_live import hypr, wait_for
+    from hyprland_live_test import screenshot
+
+    settings = {**visualizer["settings"], "view": "wave_line", "gain": 2, "accent_color": "#FF00FF",
+                "source": {"kind": "output-monitor", "node": secondary_sink}}
+    widget = {**visualizer, "settings": settings}
+    del widget["bounds_percent"]
+    widget["bounds"] = {"x": 24, "y": 120, "width": 300, "height": 96}
+    config.write_text(json.dumps({"version": 1, "widgets": [widget]}))
+    output = json.loads(hypr("-j", "monitors"))[0]["name"]
+    log = "overlay-override.log"
+
+    def idle_line_visible():
+        row = screenshot(output).crop((40, 167, 304, 170))
+        return sum(r > 128 and g < 40 and b > 128 for r, g, b in row.getdata()) > 150
+
+    with audio_server(), running([overlay_binary, "--config", config, "--worker", "visualizer"],
+                                 log, trace):
+        until(lambda: frames(log) > 0, "Configured Wave Line never presented")
+        wait_for(idle_line_visible, "Configured Wave Line did not draw its magenta center line")
+        with play("signal", secondary_sink):
+            until(lambda: any(props.get("node.name") == "plainroot-audio-capture" and
+                              props.get("target.object") == secondary_sink
+                              for node in dump()
+                              if (props := node.get("info", {}).get("props", {}))),
+                  "The widget did not capture the configured PipeWire output")
+            responds(log, frames(log), "desktop Wave Line override")
+
+
 def assert_idle(log, label):
     initial = frames(log)
     time.sleep(1)
@@ -226,4 +256,5 @@ if args.measure_seconds:
     measure(args.measure_seconds)
 else:
     desktop_test()
+    desktop_override_test()
     standalone_test()

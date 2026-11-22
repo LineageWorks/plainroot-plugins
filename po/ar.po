@@ -156,9 +156,6 @@ msgstr "خط العرض"
 msgid "Longitude"
 msgstr "خط الطول"
 
-msgid "Number of bars"
-msgstr "عدد الأعمدة"
-
 msgid "Cancel"
 msgstr "إلغاء"
 
@@ -189,3 +186,59 @@ msgstr "حدّد أداة. اضغط على مفتاح F2 لفتح إعدادات
 #: src/desktop/hyprland_edit_workspace.cpp:299
 msgid "Could not open the widget edit workspace."
 msgstr "تعذّر فتح مساحة عمل تحرير الأدوات."
+
+msgid "Visualizer view"
+msgstr "نمط العرض"
+
+msgid "Audio source"
+msgstr "مصدر الصوت"
+
+msgid "Bars or frequency bins"
+msgstr "الأعمدة أو خانات التردد"
+
+msgid "Spectrum Waves uses 2 to 256 frequency bins."
+msgstr "يستخدم نمط موجات الطيف من 2 إلى 256 خانة تردد."
+
+msgid "Gain"
+msgstr "التضخيم"
+
+msgid "From 0 to 10. Leave blank to use session gain."
+msgstr "من 0 إلى 10. اتركه فارغًا لاستخدام تضخيم الجلسة."
+
+msgid "Accent color"
+msgstr "لون التمييز"
+
+msgid "Use #RRGGBB or leave blank to use the session accent."
+msgstr "أدخل #RRGGBB أو اتركه فارغًا لاستخدام لون تمييز الجلسة."
+
+msgid "Bars"
+msgstr "أعمدة"
+
+msgid "Wave"
+msgstr "موجة"
+
+msgid "Wave Line"
+msgstr "خط الموجة"
+
+msgid "Spectrum Waves"
+msgstr "موجات الطيف"
+
+msgid "Session audio source"
+msgstr "مصدر صوت الجلسة"
+
+msgid "Default output audio"
+msgstr "صوت المخرج الافتراضي"
+
+#, c-format
+msgid "Input: %s"
+msgstr "إدخال: %s"
+
+#, c-format
+msgid "Output: %s"
+msgstr "إخراج: %s"
+
+msgid "Enter a gain from 0 to 10."
+msgstr "أدخل قيمة تضخيم من 0 إلى 10."
+
+msgid "Enter a color in #RRGGBB format."
+msgstr "أدخل لونًا بتنسيق #RRGGBB."

@@ -156,9 +156,6 @@ msgstr "Breitengrad"
 msgid "Longitude"
 msgstr "Längengrad"
 
-msgid "Number of bars"
-msgstr "Anzahl der Balken"
-
 msgid "Cancel"
 msgstr "Abbrechen"
 
@@ -189,3 +186,59 @@ msgstr "Wähle ein Widget aus. Drücke F2 für die Einstellungen oder Entf, um e
 #: src/desktop/hyprland_edit_workspace.cpp:299
 msgid "Could not open the widget edit workspace."
 msgstr "Der Arbeitsbereich für die Widget-Bearbeitung konnte nicht geöffnet werden."
+
+msgid "Visualizer view"
+msgstr "Visualisierung"
+
+msgid "Audio source"
+msgstr "Audioquelle"
+
+msgid "Bars or frequency bins"
+msgstr "Balken oder Frequenzwerte"
+
+msgid "Spectrum Waves uses 2 to 256 frequency bins."
+msgstr "Spektrumwellen nutzen 2 bis 256 Frequenzwerte."
+
+msgid "Gain"
+msgstr "Verstärkung"
+
+msgid "From 0 to 10. Leave blank to use session gain."
+msgstr "Von 0 bis 10. Leer lassen, um die Verstärkung der Sitzung zu verwenden."
+
+msgid "Accent color"
+msgstr "Akzentfarbe"
+
+msgid "Use #RRGGBB or leave blank to use the session accent."
+msgstr "#RRGGBB eingeben oder für die Akzentfarbe der Sitzung leer lassen."
+
+msgid "Bars"
+msgstr "Balken"
+
+msgid "Wave"
+msgstr "Welle"
+
+msgid "Wave Line"
+msgstr "Wellenlinie"
+
+msgid "Spectrum Waves"
+msgstr "Spektrumwellen"
+
+msgid "Session audio source"
+msgstr "Audioquelle der Sitzung"
+
+msgid "Default output audio"
+msgstr "Ton der Standardausgabe"
+
+#, c-format
+msgid "Input: %s"
+msgstr "Eingang: %s"
+
+#, c-format
+msgid "Output: %s"
+msgstr "Ausgang: %s"
+
+msgid "Enter a gain from 0 to 10."
+msgstr "Eine Verstärkung von 0 bis 10 eingeben."
+
+msgid "Enter a color in #RRGGBB format."
+msgstr "Eine Farbe im Format #RRGGBB eingeben."

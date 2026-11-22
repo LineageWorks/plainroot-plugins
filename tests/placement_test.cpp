@@ -59,7 +59,9 @@ int main(int argc, char** argv) {
     const auto moved_viz = prepare_widget(original, PLAINROOT_PLUGINS_WIDGET_VISUALIZER, "DP-2", 1366, 768);
     const auto& viz = find_widget(moved_viz.widgets, moved_viz.id);
     require(moved_viz.id == "visualizer" && moved_viz.widgets.size() == preset.size() &&
-            viz.output == "DP-2" && viz.bar_count == 24, "placing the singleton keeps its ID and settings");
+            viz.output == "DP-2" && viz.visualizer.bar_count == 24, "placing the singleton keeps its ID and settings");
+    require(viz.visualizer.view == VisualizerView::bars && !viz.visualizer.gain && !viz.visualizer.source &&
+            viz.visualizer.accent_color.empty(), "older settings keep Bars and inherit session values");
 
     auto settings_revision = original;
     const auto configured = temporary.path / "settings/desktop.json";
@@ -75,7 +77,7 @@ int main(int argc, char** argv) {
     forecast.longitude = 151.2093;
     require(save_settings(configured, configured, settings_revision, forecast), "save weather settings");
     auto bars = find_widget(preset, "visualizer");
-    bars.bar_count = 32;
+    bars.visualizer = {32, VisualizerView::spectrum_waves, VisualizerSource{2, "fixture.output"}, 0.0, "#AAbbCC"};
     require(save_settings(configured, configured, settings_revision, bars), "save visualizer settings");
     const auto settings = load_config(configured);
     require(find_widget(settings, "clock").time_format == "12h" &&
@@ -84,8 +86,17 @@ int main(int argc, char** argv) {
     const auto saved_forecast = find_widget(settings, "weather");
     require(saved_forecast.location == forecast.location && saved_forecast.latitude == forecast.latitude &&
             saved_forecast.longitude == forecast.longitude, "weather location round-trips");
-    require(find_widget(settings, "visualizer").bar_count == 32, "new bar count round-trips");
-    bars.bar_count = 1025;
+    const auto& styled = find_widget(settings, "visualizer").visualizer;
+    require(styled.bar_count == 32 && styled.view == bars.visualizer.view && styled.source == bars.visualizer.source &&
+            styled.gain == 0.0 && styled.accent_color == "#AAbbCC", "visualizer settings round-trip");
+    bars.visualizer = {};
+    bars.visualizer.bar_count = 32;
+    require(save_settings(configured, configured, settings_revision, bars), "clear visualizer overrides");
+    const auto reset = load_config(configured);
+    const auto& inherited = find_widget(reset, "visualizer").visualizer;
+    require(inherited.view == VisualizerView::bars && !inherited.source && !inherited.gain &&
+            inherited.accent_color.empty(), "cleared overrides inherit session values");
+    bars.visualizer.bar_count = 1025;
     try {
       (void)save_settings(configured, configured, settings_revision, bars);
       throw std::logic_error("invalid settings were saved");

@@ -156,9 +156,6 @@ msgstr "Широта"
 msgid "Longitude"
 msgstr "Долгота"
 
-msgid "Number of bars"
-msgstr "Количество полос"
-
 msgid "Cancel"
 msgstr "Отмена"
 
@@ -189,3 +186,59 @@ msgstr "Выберите виджет. Нажмите F2, чтобы откры�
 #: src/desktop/hyprland_edit_workspace.cpp:299
 msgid "Could not open the widget edit workspace."
 msgstr "Не удалось открыть рабочую область для редактирования виджетов."
+
+msgid "Visualizer view"
+msgstr "Вид визуализации"
+
+msgid "Audio source"
+msgstr "Источник звука"
+
+msgid "Bars or frequency bins"
+msgstr "Столбцы или интервалы частот"
+
+msgid "Spectrum Waves uses 2 to 256 frequency bins."
+msgstr "Волны спектра используют от 2 до 256 интервалов частот."
+
+msgid "Gain"
+msgstr "Усиление"
+
+msgid "From 0 to 10. Leave blank to use session gain."
+msgstr "От 0 до 10. Оставьте пустым, чтобы использовать усиление сеанса."
+
+msgid "Accent color"
+msgstr "Цвет акцента"
+
+msgid "Use #RRGGBB or leave blank to use the session accent."
+msgstr "Введите #RRGGBB или оставьте поле пустым, чтобы использовать цвет акцента сеанса."
+
+msgid "Bars"
+msgstr "Столбцы"
+
+msgid "Wave"
+msgstr "Волна"
+
+msgid "Wave Line"
+msgstr "Линия волны"
+
+msgid "Spectrum Waves"
+msgstr "Волны спектра"
+
+msgid "Session audio source"
+msgstr "Источник звука сеанса"
+
+msgid "Default output audio"
+msgstr "Звук выхода по умолчанию"
+
+#, c-format
+msgid "Input: %s"
+msgstr "Вход: %s"
+
+#, c-format
+msgid "Output: %s"
+msgstr "Выход: %s"
+
+msgid "Enter a gain from 0 to 10."
+msgstr "Введите усиление от 0 до 10."
+
+msgid "Enter a color in #RRGGBB format."
+msgstr "Введите цвет в формате #RRGGBB."

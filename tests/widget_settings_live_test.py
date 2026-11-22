@@ -61,8 +61,11 @@ def main():
         return list(layers())[-1:] == ["org.plainroot.Plugins.edit-mode"]
 
     def wait_for_reload(namespace, old_pid):
-        wait_for(lambda: pid(namespace) not in (None, old_pid) and stacked(),
-                 f"{namespace} did not reload beneath the editor")
+        try:
+            wait_for(lambda: pid(namespace) not in (None, old_pid) and stacked(),
+                     f"{namespace} did not reload beneath the editor")
+        except AssertionError as error:
+            raise AssertionError(f"{error}; previous PID {old_pid}, current layers {layers()}") from error
 
     def settings(index):
         return json.loads(config.read_text())["widgets"][index]["settings"]
@@ -122,8 +125,20 @@ def main():
 
             old_visualizer = pid(visualizer)
             open_gear(2)
-            key("ctrl-a", "3", "2", "tab", "tab", "enter")
-            wait_for(lambda: settings(2)["bar_count"] == 32, "Sound visualizer bar count did not save")
+            key("enter", "down", "down", "down", "enter",
+                "tab", "enter", "down", "enter", "tab", "ctrl-a", "3", "2",
+                "tab", "2", "tab", "tab", "tab", "enter")
+            expected = {"bar_count": 32, "view": "spectrum_waves", "gain": 2,
+                        "source": {"kind": "default"}}
+            wait_for(lambda: settings(2) == expected, "Sound visualizer options did not save")
+            wait_for_reload(visualizer, old_visualizer)
+
+            old_visualizer = pid(visualizer)
+            open_gear(2)
+            key("enter", "up", "enter", "tab", "tab", "ctrl-a", "delete",
+                "tab", "tab", "tab", "enter")
+            expected = {"bar_count": 32, "view": "wave_line", "source": {"kind": "default"}}
+            wait_for(lambda: settings(2) == expected, "Wave Line did not save with inherited gain")
             wait_for_reload(visualizer, old_visualizer)
             stored = json.loads(config.read_text())["widgets"]
             assert [w["bounds"] for w in stored] == [w["bounds"] for w in preset["widgets"]]

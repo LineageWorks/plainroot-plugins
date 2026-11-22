@@ -4,8 +4,9 @@
 
 #include <plainroot/ui/theme.h>
 
-#include <glib.h>
+#include <gio/gio.h>
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -38,6 +39,24 @@ std::string_view text(plainroot_ui_widget* field) {
       length == 0) return {};
   return {bytes, length};
 }
+
+std::optional<size_t> selection(plainroot_ui_widget* input) {
+  int32_t value = 0;
+  uint32_t selected = 0;
+  if (plainroot_ui_dropdown_get_value_v1(input, &value, &selected) != PLAINROOT_UI_RESULT_OK ||
+      !selected || value < 0) return std::nullopt;
+  return static_cast<size_t>(value);
+}
+
+bool uses_density(VisualizerView view) {
+  return view == VisualizerView::bars || view == VisualizerView::spectrum_waves;
+}
+
+constexpr size_t view_field = 0;
+constexpr size_t source_field = 1;
+constexpr size_t density_field = 2;
+constexpr size_t gain_field = 3;
+constexpr size_t accent_field = 4;
 
 template <class Number>
 std::optional<Number> number(std::string_view value) {
@@ -74,12 +93,15 @@ void SettingsDialog::show(plainroot_ui_context* context, const Widget& widget, C
     widget_ = widget;
     save_ = std::move(save);
     plainroot_ui_modal_options_v1 options{sizeof(options), 1, 0, 400, 0};
-    if (build(widget) && plainroot_ui_context_show_modal_v1(context_, root_, &options,
-        [](void* data, uint32_t) { static_cast<SettingsDialog*>(data)->reset(); }, this) ==
-            PLAINROOT_UI_RESULT_OK) {
-      (void)plainroot_ui_widget_accessibility_perform_action_v1(
-          initial_focus_, PLAINROOT_UI_ACCESSIBILITY_ACTION_FOCUS);
-      return;
+    if (build(widget)) {
+      if (widget.kind == Kind::visualizer) discover_audio_sources();
+      if (plainroot_ui_context_show_modal_v1(context_, root_, &options,
+          [](void* data, uint32_t) { static_cast<SettingsDialog*>(data)->reset(); }, this) ==
+              PLAINROOT_UI_RESULT_OK) {
+        (void)plainroot_ui_widget_accessibility_perform_action_v1(
+            initial_focus_, PLAINROOT_UI_ACCESSIBILITY_ACTION_FOCUS);
+        return;
+      }
     }
     std::fprintf(stderr, "plainroot-pluginsd: %s\n", tr("Could not open widget settings"));
   } catch (const std::exception& error) {
@@ -100,8 +122,9 @@ bool SettingsDialog::build(const Widget& widget) {
     return false;
 
   auto* parent = root_;
-  if (widget.kind == Kind::weather) {
-    parent = plainroot_ui_vertical_scroll_area_create_v1(context_, 0, 276, 1);
+  if (widget.kind != Kind::clock) {
+    const float height = widget.kind == Kind::visualizer ? 364 : 276;
+    parent = plainroot_ui_vertical_scroll_area_create_v1(context_, 0, height, 1);
     if (!add(root_, parent)) return false;
   }
   auto* form = plainroot_ui_box_create_v1(context_, PLAINROOT_UI_AXIS_VERTICAL, 12, 0);
@@ -117,8 +140,7 @@ bool SettingsDialog::build(const Widget& widget) {
         return false;
       break;
     case Kind::visualizer:
-      if (!add_field(form, 0, tr("Number of bars"), std::to_string(widget.bar_count), 12, true))
-        return false;
+      if (!add_visualizer_fields(form, widget.visualizer)) return false;
       break;
   }
 
@@ -144,18 +166,158 @@ bool SettingsDialog::build(const Widget& widget) {
 }
 
 bool SettingsDialog::add_field(plainroot_ui_widget* form, size_t index, std::string_view name,
-                               std::string_view value, uint32_t limit, bool numeric) {
-  auto* group = plainroot_ui_form_field_create_v1(context_, name.data(), name.size(), nullptr, 0, 4, 0);
+                               std::string_view value, uint32_t limit, bool ltr,
+                               std::string_view hint) {
+  auto* group = plainroot_ui_form_field_create_v1(context_, name.data(), name.size(),
+                                                 hint.data(), hint.size(), 4, 0);
   if (!add(form, group)) return false;
   auto* input = plainroot_ui_text_field_create_v1(context_, value.data(), value.size(), nullptr, 0,
                                                   limit, 0, nullptr, nullptr);
   if (!add(group, input) ||
       plainroot_ui_widget_set_accessible_name_v1(input, name.data(), name.size()) != PLAINROOT_UI_RESULT_OK ||
-      (numeric && plainroot_ui_widget_set_text_direction_v1(input, PLAINROOT_UI_TEXT_LTR) != PLAINROOT_UI_RESULT_OK))
+      (ltr && plainroot_ui_widget_set_text_direction_v1(input, PLAINROOT_UI_TEXT_LTR) != PLAINROOT_UI_RESULT_OK))
     return false;
   fields_[index] = {group, input};
   if (index == 0) initial_focus_ = input;
   return true;
+}
+
+bool SettingsDialog::add_visualizer_fields(plainroot_ui_widget* form, const VisualizerOptions& options) {
+  const auto dropdown = [&](size_t index, std::string_view name, plainroot_ui_value_changed_fn changed) {
+    auto* group = plainroot_ui_form_field_create_v1(context_, name.data(), name.size(), nullptr, 0, 4, 0);
+    if (!add(form, group)) return false;
+    auto* input = plainroot_ui_dropdown_create_v1(context_, name.data(), name.size(), 0, changed, this);
+    if (!add(group, input) ||
+        plainroot_ui_widget_set_accessible_name_v1(input, name.data(), name.size()) != PLAINROOT_UI_RESULT_OK)
+      return false;
+    fields_[index] = {group, input};
+    return true;
+  };
+  if (!dropdown(view_field, tr("Visualizer view"), [](void* data, plainroot_ui_widget*) {
+        static_cast<SettingsDialog*>(data)->update_visualizer_fields();
+      })) return false;
+  const std::string_view source_label = tr("Audio source");
+  auto* source_group = plainroot_ui_form_field_create_v1(context_, source_label.data(),
+      source_label.size(), nullptr, 0, 4, 0);
+  if (!add(form, source_group)) return false;
+  auto* source_input = plainroot_ui_button_create_v1(context_, "", 0, 0,
+      [](void* data, plainroot_ui_widget*) {
+        (void)plainroot_ui_menu_set_open_v1(static_cast<SettingsDialog*>(data)->source_menu_, 1);
+      }, this);
+  if (!add(source_group, source_input) ||
+      plainroot_ui_button_set_style_v1(source_input, PLAINROOT_UI_BUTTON_STYLE_OUTLINED) != PLAINROOT_UI_RESULT_OK ||
+      plainroot_ui_button_set_text_alignment_v1(source_input, PLAINROOT_UI_ALIGN_START) != PLAINROOT_UI_RESULT_OK ||
+      plainroot_ui_widget_set_accessible_name_v1(source_input, source_label.data(),
+                                               source_label.size()) != PLAINROOT_UI_RESULT_OK)
+    return false;
+  fields_[source_field] = {source_group, source_input};
+  source_menu_ = plainroot_ui_menu_create_v1(context_, source_input, 0);
+  if (!source_menu_ || plainroot_ui_menu_set_max_height_v1(source_menu_, 280) != PLAINROOT_UI_RESULT_OK ||
+      !add_field(form, density_field, tr("Bars or frequency bins"), std::to_string(options.bar_count), 4, true,
+                 tr("Spectrum Waves uses 2 to 256 frequency bins.")) ||
+      !add_field(form, gain_field, tr("Gain"), options.gain ? std::format("{}", *options.gain) : "", 24, true,
+                 tr("From 0 to 10. Leave blank to use session gain.")) ||
+      !add_field(form, accent_field, tr("Accent color"), options.accent_color, 7, true,
+                 tr("Use #RRGGBB or leave blank to use the session accent."))) return false;
+
+  const std::array<std::string_view, visualizer_views.size()> view_labels{
+      tr("Bars"), tr("Wave"), tr("Wave Line"), tr("Spectrum Waves")};
+  auto* view_input = fields_[view_field].input;
+  for (size_t index = 0; index < view_labels.size(); ++index) {
+    const auto name = view_labels[index];
+    if (!add(view_input, plainroot_ui_list_box_option_create_v1(
+            context_, name.data(), name.size(), static_cast<int32_t>(index), 0))) return false;
+  }
+  selected_source_ = options.source ? (options.source->kind == 0 ? 1 : 2) : 0;
+  if (!add_audio_source(std::nullopt, tr("Session audio source")) ||
+      !add_audio_source(VisualizerSource{}, tr("Default output audio"))) return false;
+  if (selected_source_ == 2 && !add_audio_source(options.source, options.source->node)) return false;
+  select_audio_source(audio_sources_[selected_source_].item);
+  if (plainroot_ui_dropdown_set_value_v1(view_input, static_cast<int32_t>(options.view)) != PLAINROOT_UI_RESULT_OK)
+    return false;
+  initial_focus_ = view_input;
+  update_visualizer_fields();
+  return true;
+}
+
+void SettingsDialog::update_visualizer_fields() {
+  const auto view = selection(fields_[view_field].input);
+  if (view) {
+    (void)plainroot_ui_widget_set_visible_v1(
+        fields_[density_field].group, uses_density(static_cast<VisualizerView>(*view)));
+  }
+}
+
+bool SettingsDialog::add_audio_source(std::optional<VisualizerSource> source, std::string_view name) {
+  auto* item = plainroot_ui_menu_radio_item_create_v1(context_, name.data(), name.size(),
+      audio_sources_.size() == selected_source_, 0, [](void* data, plainroot_ui_widget* item) {
+        static_cast<SettingsDialog*>(data)->select_audio_source(item);
+      }, this);
+  if (!add(source_menu_, item)) return false;
+  audio_sources_.push_back({std::move(source), item, std::string(name)});
+  return true;
+}
+
+void SettingsDialog::select_audio_source(plainroot_ui_widget* item) {
+  const auto match = std::find_if(audio_sources_.begin(), audio_sources_.end(),
+                                 [item](const auto& option) { return option.item == item; });
+  if (match == audio_sources_.end()) return;
+  selected_source_ = static_cast<size_t>(match - audio_sources_.begin());
+  auto* source_input = fields_[source_field].input;
+  (void)plainroot_ui_widget_set_text_v1(source_input, match->label.data(), match->label.size());
+  (void)plainroot_ui_widget_set_accessible_description_v1(
+      source_input, match->label.data(), match->label.size());
+}
+
+void SettingsDialog::discover_audio_sources() {
+  // The discovery may wait for PipeWire. Only the main loop uses the dialog pointer.
+  discovery_ = std::make_shared<SettingsDialog*>(this);
+  using Discovery = decltype(discovery_);
+  auto task_data = std::make_unique<Discovery>(discovery_);
+  auto* task = g_task_new(nullptr, nullptr, [](GObject*, GAsyncResult* result, gpointer) {
+    auto* task = G_TASK(result);
+    auto* dialog = **static_cast<Discovery*>(g_task_get_task_data(task));
+    const std::unique_ptr<plainroot_audio_source_list, decltype(&plainroot_audio_source_list_destroy_v1)>
+        sources(static_cast<plainroot_audio_source_list*>(g_task_propagate_pointer(task, nullptr)),
+                plainroot_audio_source_list_destroy_v1);
+    if (dialog && sources) dialog->append_audio_sources(sources.get());
+  }, nullptr);
+  g_task_set_task_data(task, task_data.release(), [](gpointer data) {
+    delete static_cast<Discovery*>(data);
+  });
+  g_task_run_in_thread(task, [](GTask* task, gpointer, gpointer, GCancellable*) {
+    plainroot_audio_source_list* sources = nullptr;
+    (void)plainroot_audio_source_list_discover_v1(&sources, nullptr, 0);
+    g_task_return_pointer(task, sources, [](gpointer pointer) {
+      plainroot_audio_source_list_destroy_v1(static_cast<plainroot_audio_source_list*>(pointer));
+    });
+  });
+  g_object_unref(task);
+}
+
+void SettingsDialog::append_audio_sources(const plainroot_audio_source_list* sources) {
+  const auto count = plainroot_audio_source_list_count_v1(sources);
+  for (uint32_t i = 0; i < count; ++i) {
+    plainroot_audio_source_info_v1 info{};
+    info.struct_size = sizeof(info);
+    if (plainroot_audio_source_list_get_v1(sources, i, &info) != PLAINROOT_AUDIO_RESULT_OK ||
+        info.node_name == nullptr || info.display_name == nullptr ||
+        std::string_view(info.node_name).size() > 255 || info.kind <= PLAINROOT_AUDIO_SOURCE_DEFAULT_OUTPUT_MONITOR ||
+        static_cast<size_t>(info.kind) >= visualizer_sources.size()) continue;
+    const VisualizerSource source{static_cast<size_t>(info.kind), info.node_name};
+    const auto* format = info.kind == PLAINROOT_AUDIO_SOURCE_INPUT_NODE ? tr("Input: %s") : tr("Output: %s");
+    const std::unique_ptr<char, decltype(&g_free)> label(g_strdup_printf(format, info.display_name), g_free);
+    if (!label || !g_utf8_validate(label.get(), -1, nullptr)) continue;
+    const auto existing = std::find_if(audio_sources_.begin(), audio_sources_.end(),
+                                      [&source](const auto& option) { return option.source == source; });
+    if (existing == audio_sources_.end()) {
+      (void)add_audio_source(source, label.get());
+    } else {
+      existing->label = label.get();
+      (void)plainroot_ui_widget_set_text_v1(existing->item, existing->label.data(), existing->label.size());
+      if (existing->item == audio_sources_[selected_source_].item) select_audio_source(existing->item);
+    }
+  }
 }
 
 bool SettingsDialog::add_clock_format(plainroot_ui_widget* form, const Widget& widget) {
@@ -222,10 +384,26 @@ bool SettingsDialog::read(Widget& widget) {
       return true;
     }
     case Kind::visualizer: {
-      const auto bars = number<int>(text(fields_[0].input));
-      if (!validate(0, bars && *bars >= 1 && *bars <= 1024
-          ? nullptr : tr("Enter a whole number from 1 to 1024."))) return focus_invalid(0);
-      widget.bar_count = *bars;
+      const auto view = selection(fields_[view_field].input);
+      if (!view || *view >= visualizer_views.size() || selected_source_ >= audio_sources_.size()) return false;
+      auto& options = widget.visualizer;
+      options.view = static_cast<VisualizerView>(*view);
+      if (uses_density(options.view)) {
+        const auto bars = number<int>(text(fields_[density_field].input));
+        if (!validate(density_field, bars && *bars >= 1 && *bars <= 1024
+            ? nullptr : tr("Enter a whole number from 1 to 1024."))) return focus_invalid(density_field);
+        options.bar_count = *bars;
+      }
+      const auto gain_text = text(fields_[gain_field].input);
+      const auto gain = number<double>(gain_text);
+      if (!validate(gain_field, gain_text.empty() || (gain && *gain >= 0 && *gain <= 10)
+          ? nullptr : tr("Enter a gain from 0 to 10."))) return focus_invalid(gain_field);
+      const auto accent = text(fields_[accent_field].input);
+      if (!validate(accent_field, accent.empty() || valid_visualizer_accent(accent)
+          ? nullptr : tr("Enter a color in #RRGGBB format."))) return focus_invalid(accent_field);
+      options.source = audio_sources_[selected_source_].source;
+      options.gain = gain;
+      options.accent_color = accent;
       return true;
     }
   }
@@ -255,6 +433,11 @@ void SettingsDialog::dismiss() {
 }
 
 void SettingsDialog::reset() {
+  if (discovery_) *std::exchange(discovery_, nullptr) = nullptr;
+  if (source_menu_)
+    (void)plainroot_ui_widget_destroy_subtree_v1(std::exchange(source_menu_, nullptr));
+  audio_sources_.clear();
+  fields_ = {};
   if (root_ != nullptr)
     (void)plainroot_ui_widget_destroy_subtree_v1(std::exchange(root_, nullptr));
   widget_.reset();
