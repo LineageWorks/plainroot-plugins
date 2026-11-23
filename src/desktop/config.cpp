@@ -90,26 +90,79 @@ fs::path resource(const fs::path& package, std::string_view filename, std::strin
   const fs::path relative(filename);
   if (relative.has_parent_path() || !filename.ends_with(suffix) ||
       filename.size() <= suffix.size())
-    throw std::runtime_error("invalid widget or service filename");
+    throw std::runtime_error("invalid plugin resource filename");
   const auto resolved = fs::canonical(package / relative);
   if (resolved.parent_path() != fs::canonical(package) || !fs::is_regular_file(resolved))
     throw std::runtime_error("plugin resource escapes its package");
   return resolved;
 }
 
-void load_manifest(const Package& definition, Widget& widget) {
-  const auto package = package_root() / definition.directory;
+bool valid_package_id(std::string_view id) {
+  return std::ranges::count(id, '.') >= 2 && id.front() != '.' && id.back() != '.' &&
+      id.find("..") == id.npos &&
+      id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.") == id.npos;
+}
+
+std::vector<fs::path> external_package_roots() {
+  std::vector<fs::path> roots;
+  const auto absolute_env = [](const char* key) {
+    const auto* value = std::getenv(key);
+    const fs::path path = value ? value : "";
+    return path.is_absolute() ? path : fs::path{};
+  };
+  auto user_data = absolute_env("XDG_DATA_HOME");
+  if (user_data.empty()) {
+    const auto home = absolute_env("HOME");
+    if (!home.empty()) user_data = home / ".local/share";
+  }
+  if (!user_data.empty()) roots.push_back(user_data / "plainroot/plugins/packages");
+
+  const auto* value = std::getenv("XDG_DATA_DIRS");
+  std::string_view paths = value && *value ? value : "/usr/local/share:/usr/share";
+  while (!paths.empty()) {
+    const auto split = paths.find(':');
+    const fs::path directory(paths.substr(0, split));
+    if (directory.is_absolute()) roots.push_back(directory / "plainroot-plugins/packages");
+    if (split == paths.npos) break;
+    paths.remove_prefix(split + 1);
+  }
+  roots.push_back(package_root());
+  return roots;
+}
+
+fs::path external_package(std::string_view id) {
+  if (!valid_package_id(id)) throw std::runtime_error("invalid plugin package ID: " + std::string(id));
+  for (const auto& root : external_package_roots()) {
+    const auto candidate = root / id;
+    std::error_code error;
+    const auto status = fs::symlink_status(candidate, error);
+    if (error || !fs::exists(status)) continue;
+    if (!fs::is_directory(status))
+      throw std::runtime_error("invalid plugin package directory: " + candidate.string());
+    return candidate;
+  }
+  throw std::runtime_error("plugin package is not installed: " + std::string(id));
+}
+
+void load_manifest(const fs::path& package, std::string_view id, std::string_view widget_name,
+                   bool external, Widget& widget) {
   plainroot::config::Document document;
   std::string error;
-  if (!plainroot::config::Document::load_lua((package / "plugin.lua").string(), &document, &error))
+  const auto manifest = resource(package, "plugin.lua", ".lua");
+  if (!plainroot::config::Document::load_lua(manifest.string(), &document, &error))
     throw std::runtime_error(error);
   const auto root = document.root();
   int64_t version{};
-  if (!root.get("api_version").integer(&version) || version != 1 ||
-      root.get("id").string() != definition.id)
-    throw std::runtime_error("invalid plugin manifest: " + package.string());
-  const auto view = root.get("widgets").get(definition.widget);
-  const auto service = root.get("services").get(view.get("service").string());
+  if (!root.get("api_version").integer(&version) || version != 1 || root.get("id").string() != id ||
+      (external && root.get("runtime").string() != "clock"))
+    throw std::runtime_error("invalid plugin manifest: " + manifest.string());
+  const auto view = root.get("widgets").get(widget_name);
+  if (view.type() != PLAINROOT_CONFIG_VALUE_OBJECT)
+    throw std::runtime_error("unknown plugin widget: " + std::string(id) + "/" + std::string(widget_name));
+  const auto service_name = view.get("service").string();
+  const auto service = root.get("services").get(service_name);
+  if (service_name.empty() || service.type() != PLAINROOT_CONFIG_VALUE_OBJECT)
+    throw std::runtime_error("unknown plugin service: " + std::string(id) + "/" + std::string(service_name));
   widget.widget_script = resource(package, view.get("script").string(), ".widget.lua");
   widget.service_script = resource(package, service.get("script").string(), ".service.lua");
 }
@@ -209,12 +262,12 @@ static std::vector<Widget> parse_widgets(json_t* root) {
     auto* entry = json_array_get(entries, i);
     const auto plugin = field(entry, "plugin");
     const auto view = field(entry, "widget");
-    const auto* package = std::find_if(std::begin(packages), std::end(packages), [&](const auto& p) {
-      return plugin == p.id && view == p.widget;
-    });
-    if (package == std::end(packages)) throw std::runtime_error("unknown built-in widget: " + plugin + "/" + view);
+    const auto* package = std::ranges::find(packages, plugin, &Package::id);
+    const bool external = package == std::end(packages);
+    if (!external && view != package->widget)
+      throw std::runtime_error("unknown built-in widget: " + plugin + "/" + view);
     Widget widget{};
-    widget.kind = package->kind;
+    widget.kind = external ? Kind::clock : package->kind;
     widget.id = field(entry, "id");
     if (widget.id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") != std::string::npos ||
         !ids.insert(widget.id).second)
@@ -237,7 +290,8 @@ static std::vector<Widget> parse_widgets(json_t* root) {
       visualizer_added = true;
     }
     read_settings(widget, json_object_get(entry, "settings"));
-    load_manifest(*package, widget);
+    const auto path = external ? external_package(plugin) : package_root() / package->directory;
+    load_manifest(path, plugin, view, external, widget);
     widgets.push_back(std::move(widget));
   }
   return widgets;
@@ -252,7 +306,7 @@ uint32_t available_widget_types() {
   for (const auto& package : packages) {
     try {
       Widget widget{};
-      load_manifest(package, widget);
+      load_manifest(package_root() / package.directory, package.id, package.widget, false, widget);
       types |= package.type;
     } catch (const std::exception&) {
       // A package whose manifest or scripts are missing cannot be placed.

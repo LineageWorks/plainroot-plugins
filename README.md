@@ -57,6 +57,23 @@ placement or settings manually. `--config FILE` selects a different file and `--
 validates it without connecting to Wayland or requesting a forecast. Restart
 the host after editing its configuration.
 
+### Independently installed clock widgets
+
+An explicit desktop layout entry can select a package by its reverse-domain
+ID. Install the package directory under `plainroot-plugins/packages/` in an
+XDG system data directory, or under
+`$XDG_DATA_HOME/plainroot/plugins/packages/` for a user install. The user
+directory takes precedence, then the configured system data directories in
+order, then the host's own package directory. Bundled IDs resolve through
+their original host registration.
+
+For an independent package, `plugin.lua` declares API version 1, its package
+ID, and `runtime = "clock"`. It registers a Toolkit Lua widget and its
+service using package-local filenames. The clock runtime passes hour, minute,
+time format, and localized meridiem strings to the service and refreshes
+the bindings at each minute boundary. Supply a `time_format` field in the
+instance settings and validate the layout with `--check` before running it.
+
 Open **Widget settings** in the panel's system menu to preview the available
 desktop widgets. Selecting a preview centers the widget on that display,
 saves its percentage-based placement, and starts edit mode with it selected.

@@ -82,6 +82,8 @@ desktop_host = executable(
 )
 test('preconfigured desktop widgets', desktop_host,
      args: ['--config', files('config/desktop.json'), '--check'])
+test('Independently installed Lua widget packages', find_program('python3'),
+     args: [files('tests/external_package_test.py'), desktop_host])
 
 placement_tests = executable('plainroot-widget-placement-tests', 'tests/placement_test.cpp',
                              dependencies: desktop_dep)
