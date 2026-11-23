@@ -10,6 +10,7 @@
 #include <plainroot/toolkit/toolkit.h>
 #include <plainroot/toolkit_lua/toolkit_lua.h>
 #include <plainroot/ui/widgets.h>
+#include <gio/gio.h>
 #include <glib-unix.h>
 
 #include <algorithm>
@@ -53,12 +54,14 @@ const char* translate(void*, const char* text, uint32_t length, const char*,
 
 void action(void*, const char* id, uint32_t length) noexcept {
   if (std::string_view(id, length) != "weather.attribution") return;
-  char opener[] = "xdg-open";
-  char url[] = "https://open-meteo.com/";
-  char* argv[]{opener, url, nullptr};
+  const auto* opener = g_getenv("PLAINROOT_HOST_URI_OPENER");
+  if (!opener || !*opener) opener = "xdg-open";
   GError* error = nullptr;
-  if (!g_spawn_async(nullptr, argv, nullptr, G_SPAWN_SEARCH_PATH,
-                     nullptr, nullptr, nullptr, &error)) {
+  auto* process = g_subprocess_new(G_SUBPROCESS_FLAGS_NONE, &error, opener,
+                                  "https://open-meteo.com/", nullptr);
+  if (process) {
+    g_object_unref(process);
+  } else {
     std::fprintf(stderr, "plainroot-pluginsd: %s: %s\n",
                  tr("Unable to open the weather source"), error->message);
     g_error_free(error);
