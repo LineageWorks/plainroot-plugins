@@ -16,9 +16,17 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("build", type=Path)
 parser.add_argument("--measure-seconds", type=int, default=0)
 parser.add_argument("--include-preset", action="store_true")
+parser.add_argument("--wave-line", action="store_true",
+                    help="Measure the near-fullscreen Wave Line widget through Pluginsd")
+parser.add_argument("--check-cpu", action="store_true",
+                    help="Enforce the Wave Line CPU budgets over at least 60 seconds per track")
 args = parser.parse_args()
 if not 0 <= args.measure_seconds <= 120:
     parser.error("measurement duration must be between 0 and 120 seconds")
+if args.wave_line and (not args.measure_seconds or args.include_preset):
+    parser.error("--wave-line requires --measure-seconds and excludes --include-preset")
+if args.check_cpu and (not args.wave_line or args.measure_seconds < 60):
+    parser.error("--check-cpu requires --wave-line and --measure-seconds of at least 60")
 build = args.build.resolve()
 runtime_path = os.environ.get("XDG_RUNTIME_DIR")
 if not runtime_path or runtime_path != os.environ.get("PLAINROOT_DEBUG_SESSION_RUNTIME_DIR"):
@@ -32,6 +40,15 @@ secondary_sink = "plainroot-benchmark-secondary"
 conf = runtime / "pipewire" / "pipewire.conf.d"
 conf.mkdir(parents=True, exist_ok=True)
 shutil.copyfile("/usr/share/pipewire/pipewire.conf", conf.parent / "pipewire.conf")
+if args.wave_line:
+    (conf / "60-wave-line-clock.conf").write_text("""
+context.properties = {
+  default.clock.rate = 48000
+  default.clock.quantum = 512
+  default.clock.min-quantum = 512
+  default.clock.max-quantum = 512
+}
+""")
 (conf / "70-widget-fixture.conf").write_text("""
 context.objects = [
   { factory = adapter
@@ -220,36 +237,67 @@ def standalone_test():
 
 
 def measure(seconds):
-    from widget_performance_live import sample, seed_weather, wait_for, widget_layers
+    from widget_performance_live import hypr, sample, seed_weather, wait_for, widget_layers
 
     compositor = int((runtime / "nested-hyprland.pid").read_text())
+    outputs = [{key: output[key] for key in ("name", "width", "height", "refreshRate", "scale")}
+               for output in json.loads(hypr("-j", "monitors"))]
+    if args.check_cpu and (len(outputs) != 1 or outputs[0]["width"] != 1920 or
+                           outputs[0]["height"] != 1080 or outputs[0]["scale"] != 1 or
+                           abs(outputs[0]["refreshRate"] - 60) > 1):
+        raise SystemExit(f"Wave Line CPU gate requires one 1920x1080@60 output at scale 1; got {outputs}")
     unprofiled = {**env, "PLAINROOT_PROFILE_RENDER": "0", "PLAINROOT_PROFILE_RENDER_STAGES": "0"}
-    if args.include_preset:
-        seed_weather(Path(env["XDG_CACHE_HOME"]))
-        unprofiled.update(https_proxy="http://127.0.0.1:9", no_proxy="")
-    layouts = [(24, False), (512, False)]
-    if args.include_preset:
-        layouts.append((24, True))
+    if args.wave_line:
+        widget = {**visualizer, "settings": {"view": "wave_line", "bar_count": 1024, "gain": 4.0},
+                  "bounds_percent": {"x": 0, "y": 100 * 37 / 1080, "width": 100,
+                                     "height": 100 * 1043 / 1080}}
+        cases = [([widget], True)]
+    else:
+        compact = {**visualizer, "settings": {**visualizer["settings"], "bar_count": 24}}
+        wide = {**visualizer, "settings": {**visualizer["settings"], "bar_count": 512},
+                "bounds_percent": {**visualizer["bounds_percent"], "width": 85.0}}
+        cases = [([compact], False), ([wide], False)]
+        if args.include_preset:
+            seed_weather(Path(env["XDG_CACHE_HOME"]))
+            unprofiled.update(https_proxy="http://127.0.0.1:9", no_proxy="")
+            cases.append(([*desktop_preset["widgets"][:-1], compact], True))
+
+    cpu_budgets = {"silent": (1.0, 3.0), "signal": (10.0, 20.0)}
+    failures = []
     with audio_server() as (pipewire, wireplumber):
-        # Reset the overlay and analyzer between density runs.
-        for bars, whole_preset in layouts:
-            widget = {**visualizer, "settings": {**visualizer["settings"], "bar_count": bars}}
-            if bars > 24:
-                widget["bounds_percent"] = {**widget["bounds_percent"], "width": 85.0}
-            widgets = [*desktop_preset["widgets"][:-1], widget] if whole_preset else [widget]
+        for widgets, supervised in cases:
+            settings = widgets[-1]["settings"]
             config.write_text(json.dumps({"version": 1, "widgets": widgets}))
             command = ([build / "plainroot-plugins/plainroot-pluginsd", "--run"]
-                       if whole_preset else [overlay_binary, "--worker", "visualizer"])
+                       if supervised else [overlay_binary, "--worker", "visualizer"])
             with running([*command, "--config", config], "overlay-measure.log", unprofiled) as process:
                 wait_for(lambda: len(widget_layers()) == len(widgets), "visualizer test surfaces did not map")
-                pids = sorted({process.pid, *(entry["pid"] for entry in widget_layers())})
+                layers = widget_layers()
+                overlay_pid = next(entry["pid"] for entry in layers if entry["namespace"] == "bars")
+                pids = sorted({process.pid, *(entry["pid"] for entry in layers)})
                 for track in ("silent", "signal"):
-                    with play(track):
+                    with play(track) as player:
                         until(lambda: capture_state() == ["running"], "The private capture never started")
                         time.sleep(2)
                         metrics = sample([*pids, pipewire.pid, wireplumber.pid, compositor], seconds)
-                        print(json.dumps({"track": track, "bars": bars, "seconds": seconds,
-                                          "whole_preset": whole_preset, "processes": metrics}), flush=True)
+                        if player.poll() is not None or capture_state() != ["running"]:
+                            raise RuntimeError(f"{track} playback or capture stopped during sampling")
+                        print(json.dumps({"track": track, "view": settings.get("view", "bars"),
+                                          "bars": settings["bar_count"], "seconds": seconds,
+                                          "whole_preset": len(widgets) > 1, "overlay_pid": overlay_pid,
+                                          "outputs": outputs, "processes": metrics}), flush=True)
+                        if args.check_cpu:
+                            overlay = next(item for item in metrics if item["pid"] == overlay_pid)
+                            mean = overlay["cpu_percent_one_core"]
+                            peak = overlay["peak_cpu_percent_one_core"]
+                            mean_limit, peak_limit = cpu_budgets[track]
+                            if mean > mean_limit or peak > peak_limit:
+                                failures.append(f"{track} CPU mean {mean:.2f}% (limit {mean_limit:g}%), "
+                                                f"1 s peak {peak:.2f}% (limit {peak_limit:g}%)")
+    if failures:
+        raise SystemExit("Wave Line CPU gate failed\n" + "\n".join(failures))
+    if args.check_cpu:
+        print("Wave Line CPU gate passed", flush=True)
 
 
 if args.measure_seconds:

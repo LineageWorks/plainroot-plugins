@@ -148,6 +148,20 @@ PLAINROOT_DEBUG_SKIP_WALLPAPERD=1 PLAINROOT_DEBUG_EXIT_SESSION_ON_APP_EXIT=1 \
 Append `--measure-seconds 16 --include-preset` for a separate CPU and memory
 sample with WAV playback at both bar densities and with the desktop preset.
 
+For the near-fullscreen Wave Line CPU gate, run from the desktop workspace:
+
+```sh
+PLAINROOT_DEBUG_SKIP_WALLPAPERD=1 PLAINROOT_DEBUG_EXIT_SESSION_ON_APP_EXIT=1 \
+  ./scripts/debug-session.sh --laptop-size 1920x1080 -- \
+  python3 -B plainroot-plugins/tests/visualizer_activity_live.py build \
+    --wave-line --measure-seconds 60 --check-cpu
+```
+
+The command records separate silent and active samples for the supervised
+overlay worker. Omit `--check-cpu` for profiling without thresholds. See the
+[visualizer CPU acceptance plan](../plainroot-docs/plainroot-audio-visualizer-roadmap.md#cpu-acceptance)
+for the release gates and the staged-session comparison.
+
 The overlay uses the private built-in visualizer and C adapter described in
 [Legacy visualizer plugin ABI](docs/plugin-abi.md). Desktop widget development
 is tracked in the
