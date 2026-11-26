@@ -4,6 +4,7 @@
 
 #include <array>
 #include <iterator>
+#include <optional>
 
 namespace plainroot::graphics {
 namespace {
@@ -73,23 +74,35 @@ bool VulkanRenderer::update_commands(
       return false;
     }
 
-    render::CommandListV2 target_commands;
-    if (!target_commands.valid()) {
-      write_error(error, "unable to allocate target render commands");
-      return false;
-    }
-    for (size_t command_index = 0; command_index < commands.size();
+    bool already_routed = count == 1;
+    const auto command_count = commands.size();
+    for (size_t command_index = 0; already_routed && command_index < command_count;
          ++command_index) {
       render::CommandV2 command{};
       if (!commands.get(command_index, &command)) {
         write_error(error, "unable to read render command");
         return false;
       }
+      already_routed = command.base.user_tag == target.user_tag &&
+          (command.base.target_id == 0 || command.base.target_id == target.target_id);
+    }
 
-      if (command.base.user_tag == target.user_tag) {
+    std::optional<render::CommandListV2> target_commands;
+    if (!already_routed) {
+      target_commands.emplace();
+      if (!target_commands->valid()) {
+        write_error(error, "unable to allocate target render commands");
+        return false;
+      }
+      for (size_t command_index = 0; command_index < command_count; ++command_index) {
+        render::CommandV2 command{};
+        if (!commands.get(command_index, &command)) {
+          write_error(error, "unable to read render command");
+          return false;
+        }
+        if (command.base.user_tag != target.user_tag) continue;
         command.base.target_id = target.target_id;
-        command.base.user_tag = target.user_tag;
-        if (!target_commands.emit(command)) {
+        if (!target_commands->emit(command)) {
           write_error(error, "unable to copy render command for target");
           return false;
         }
@@ -102,7 +115,8 @@ bool VulkanRenderer::update_commands(
     frame.target_generation = target.generation;
     frame.user_tag = target.user_tag;
     frame.scale = 1.0F;
-    frame.commands = target_commands.native_handle();
+    frame.commands = already_routed ? commands.native_handle()
+                                    : target_commands->native_handle();
     std::array<char, 512> message{};
     if (!plainroot_gfx_vulkan_renderer_submit_frame_v2(
             renderer_.get(), &frame, message.data(), message.size())) {
