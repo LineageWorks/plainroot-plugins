@@ -7,6 +7,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import time
@@ -131,6 +132,11 @@ trace = {**env, "PLAINROOT_PROFILE_RENDER_STAGES": "1"}
 def frames(log):
     return (runtime / log).read_text().count("stage=present_call ")
 
+def present_count_since(log, offset):
+    with log.open() as stream:
+        stream.seek(offset)
+        return sum(int(count) for count in re.findall(r"\bpresent_call_n=(\d+)", stream.read()))
+
 def capture_state():
     return [node["info"]["state"] for node in dump()
             if node.get("info", {}).get("props", {}).get("node.name") == "plainroot-audio-capture"]
@@ -247,7 +253,8 @@ def measure(seconds):
                            outputs[0]["height"] != 1080 or outputs[0]["scale"] != 1 or
                            abs(outputs[0]["refreshRate"] - 60) > 1):
         raise SystemExit(f"Wave Line CPU gate requires one 1920x1080@60 output at scale 1; got {outputs}")
-    unprofiled = {**env, "PLAINROOT_PROFILE_RENDER": "0", "PLAINROOT_PROFILE_RENDER_STAGES": "0"}
+    measurement_env = {**env, "PLAINROOT_PROFILE_RENDER": "1" if args.check_cpu else "0",
+                       "PLAINROOT_PROFILE_RENDER_STAGES": "0"}
     if args.wave_line:
         widget = {**visualizer, "settings": {"view": "wave_line", "bar_count": 1024, "gain": 4.0},
                   "bounds_percent": {"x": 0, "y": 100 * 37 / 1080, "width": 100,
@@ -260,7 +267,7 @@ def measure(seconds):
         cases = [([compact], False), ([wide], False)]
         if args.include_preset:
             seed_weather(Path(env["XDG_CACHE_HOME"]))
-            unprofiled.update(https_proxy="http://127.0.0.1:9", no_proxy="")
+            measurement_env.update(https_proxy="http://127.0.0.1:9", no_proxy="")
             cases.append(([*desktop_preset["widgets"][:-1], compact], True))
 
     cpu_budgets = {"silent": (1.0, 3.0), "signal": (10.0, 20.0)}
@@ -271,7 +278,8 @@ def measure(seconds):
             config.write_text(json.dumps({"version": 1, "widgets": widgets}))
             command = ([build / "plainroot-plugins/plainroot-pluginsd", "--run"]
                        if supervised else [overlay_binary, "--worker", "visualizer"])
-            with running([*command, "--config", config], "overlay-measure.log", unprofiled) as process:
+            log = runtime / "overlay-measure.log"
+            with running([*command, "--config", config], log.name, measurement_env) as process:
                 wait_for(lambda: len(widget_layers()) == len(widgets), "visualizer test surfaces did not map")
                 layers = widget_layers()
                 overlay_pid = next(entry["pid"] for entry in layers if entry["namespace"] == "bars")
@@ -280,13 +288,20 @@ def measure(seconds):
                     with play(track) as player:
                         until(lambda: capture_state() == ["running"], "The private capture never started")
                         time.sleep(2)
+                        log_offset = log.stat().st_size
                         metrics = sample([*pids, pipewire.pid, wireplumber.pid, compositor], seconds)
                         if player.poll() is not None or capture_state() != ["running"]:
                             raise RuntimeError(f"{track} playback or capture stopped during sampling")
-                        print(json.dumps({"track": track, "view": settings.get("view", "bars"),
-                                          "bars": settings["bar_count"], "seconds": seconds,
-                                          "whole_preset": len(widgets) > 1, "overlay_pid": overlay_pid,
-                                          "outputs": outputs, "processes": metrics}), flush=True)
+                        result = {"track": track, "view": settings.get("view", "bars"),
+                                  "bars": settings["bar_count"], "seconds": seconds,
+                                  "whole_preset": len(widgets) > 1, "overlay_pid": overlay_pid,
+                                  "outputs": outputs, "processes": metrics}
+                        if args.check_cpu and track == "signal":
+                            rate = present_count_since(log, log_offset) / seconds
+                            result["present_rate"] = round(rate, 2)
+                            if rate < 55:
+                                failures.append(f"signal presentation averaged {rate:.2f} presents/s (minimum 55)")
+                        print(json.dumps(result), flush=True)
                         if args.check_cpu:
                             overlay = next(item for item in metrics if item["pid"] == overlay_pid)
                             mean = overlay["cpu_percent_one_core"]

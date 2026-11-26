@@ -158,7 +158,8 @@ PLAINROOT_DEBUG_SKIP_WALLPAPERD=1 PLAINROOT_DEBUG_EXIT_SESSION_ON_APP_EXIT=1 \
 ```
 
 The command records separate silent and active samples for the supervised
-overlay worker. Omit `--check-cpu` for profiling without thresholds. See the
+overlay worker and checks that active playback averages at least 55 presents
+per second. Omit `--check-cpu` for profiling without thresholds. See the
 [visualizer CPU acceptance plan](../plainroot-docs/plainroot-audio-visualizer-roadmap.md#cpu-acceptance)
 for the release gates and the staged-session comparison.
 
