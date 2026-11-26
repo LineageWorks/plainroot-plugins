@@ -296,7 +296,7 @@ class OverlayRuntime final {
     capture_->set_debug(debug_);
     if (!capture_->configure_source(preferences.state.source_kind,
                                     preferences.source_node_name.c_str(), error) ||
-        !capture_->configure_spectrum(2048, 1, 0.35, 50, 10000, error))
+        !capture_->configure_spectrum(uses_waveform_ ? 0 : 2048, 1, 0.35, 50, 10000, error))
       return false;
     capture_started_ = capture_->start(error);
     if (!capture_started_) {

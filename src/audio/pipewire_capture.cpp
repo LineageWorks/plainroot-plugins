@@ -16,7 +16,7 @@ bool PipeWireCapture::configure_spectrum(std::size_t sample_count, int autosens,
     if (error != nullptr) *error = "spectrum options cannot change while capture is active";
     return false;
   }
-  if (sample_count == 0 || sample_count > PLAINROOT_AUDIO_MAX_SPECTRUM_BINS ||
+  if (sample_count > PLAINROOT_AUDIO_MAX_SPECTRUM_BINS ||
       (autosens != 0 && autosens != 1) || low_cutoff < 1 ||
       high_cutoff <= low_cutoff || high_cutoff > 24000 ||
       noise_reduction < 0.0 || noise_reduction > 1.0) {
@@ -103,7 +103,8 @@ bool PipeWireCapture::read(AudioSnapshot& result, bool waveform) const {
   snapshot.struct_size = sizeof(snapshot);
   if (plainroot_audio_capture_read_v1(
           capture_, nullptr, 0, waveform ? result.waveform.data() : nullptr,
-          result.waveform.size(), result.spectrum.data(), result.spectrum.size(),
+          result.waveform.size(), spectrum_bins_ != 0 ? result.spectrum.data() : nullptr,
+          result.spectrum.size(),
           &snapshot) != PLAINROOT_AUDIO_RESULT_OK)
     return false;
   if (waveform) result.waveform.resize(snapshot.waveform_frames);

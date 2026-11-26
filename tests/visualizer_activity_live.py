@@ -140,26 +140,27 @@ def play(name, target=primary_sink):
                    "fixture-play.log")
 
 
-def desktop_test():
-    log = "overlay.log"
-    config.write_text(json.dumps({"version": 1, "widgets": [visualizer]}))
+def desktop_test(view):
+    log = f"overlay-{view}.log"
+    widget = {**visualizer, "settings": {**visualizer["settings"], "view": view}}
+    config.write_text(json.dumps({"version": 1, "widgets": [widget]}))
     with running([overlay_binary, "--config", config, "--worker", "visualizer"], log, trace):
         until(lambda: frames(log) > 0, "The disconnected overlay never presented")
-        assert_idle(log, "disconnected")
+        assert_idle(log, f"{view} disconnected")
         with audio_server():
             with play("silent"):
                 until(lambda: capture_state() == ["running"], "The private capture never started")
-                assert_idle(log, "silent")
+                assert_idle(log, f"{view} silent")
             initial = frames(log)
             with play("signal"):
-                responds(log, initial, "active")
+                responds(log, initial, f"{view} active")
             time.sleep(1)
-            assert_idle(log, "settled")
+            assert_idle(log, f"{view} settled")
         time.sleep(1)
         initial = frames(log)
         with audio_server():
             with play("signal"):
-                responds(log, initial, "server recovery")
+                responds(log, initial, f"{view} server recovery")
 
 
 def desktop_override_test():
@@ -303,6 +304,7 @@ def measure(seconds):
 if args.measure_seconds:
     measure(args.measure_seconds)
 else:
-    desktop_test()
+    desktop_test("bars")
+    desktop_test("wave_line")
     desktop_override_test()
     standalone_test()

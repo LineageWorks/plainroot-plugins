@@ -39,6 +39,7 @@ struct visualizer_state {
   char view_name[VISUALIZER_PATH_CAPACITY];
   uint32_t bar_count;
   uint32_t requested_bar_count;
+  int waveform_only;
   float gain;
   float gap;
   float corner_radius;
@@ -328,6 +329,8 @@ static int configure_instance(void* instance,
           state->lua_view, &state->requested_bar_count) !=
           PLAINROOT_CANVAS_LUA_RESULT_OK)
     return 0;
+  state->waveform_only = strcmp(state->view_name, "wave") == 0 ||
+                         strcmp(state->view_name, "wave_line") == 0;
   plainroot_audio_visualizer_options_v1 visualizer_options = {0};
   if (plainroot_audio_visualizer_options_default_v1(&visualizer_options) !=
       PLAINROOT_AUDIO_VISUALIZER_RESULT_OK)
@@ -407,25 +410,28 @@ static int render_view(void* plugin_instance, void* view_instance,
   if (state == NULL || view == NULL || context == NULL || context->frame == NULL ||
       context->emit == NULL || state->audio_visualizer == NULL)
     return 1;
-  double bars[PLAINROOT_AUDIO_VISUALIZER_MAX_BARS] = {0};
-  const plainroot_audio_visualizer_frame_v1 audio_frame = {
-      sizeof(plainroot_audio_visualizer_frame_v1), context->frame->spectrum,
-      context->frame->spectrum_count, context->frame->spectrum_channels,
-      context->frame->audio_level};
-  uint32_t required_bars = 0;
-  if (plainroot_audio_visualizer_process_v1(
-          state->audio_visualizer, &audio_frame, bars,
-          PLAINROOT_AUDIO_VISUALIZER_MAX_BARS, &required_bars) !=
-      PLAINROOT_AUDIO_VISUALIZER_RESULT_OK)
-    return 1;
-  plainroot_canvas_lua_value_v1 bar_values[PLAINROOT_AUDIO_VISUALIZER_MAX_BARS] = {0};
-  for (uint32_t index = 0; index < state->bar_count; ++index) {
-    const double level = fmin(1.0, fmax(0.0, bars[index] * state->gain));
-    bar_values[index].struct_size = sizeof(bar_values[index]);
-    bar_values[index].type = PLAINROOT_CANVAS_LUA_VALUE_NUMBER;
-    bar_values[index].number_value = level;
+  plainroot_canvas_lua_value_v1 bar_values[PLAINROOT_AUDIO_VISUALIZER_MAX_BARS];
+  uint32_t bar_count = 0;
+  if (!state->waveform_only) {
+    double bars[PLAINROOT_AUDIO_VISUALIZER_MAX_BARS];
+    const plainroot_audio_visualizer_frame_v1 audio_frame = {
+        sizeof(plainroot_audio_visualizer_frame_v1), context->frame->spectrum,
+        context->frame->spectrum_count, context->frame->spectrum_channels,
+        context->frame->audio_level};
+    if (plainroot_audio_visualizer_process_v1(
+            state->audio_visualizer, &audio_frame, bars,
+            PLAINROOT_AUDIO_VISUALIZER_MAX_BARS, &bar_count) !=
+        PLAINROOT_AUDIO_VISUALIZER_RESULT_OK)
+      return 1;
+    for (uint32_t index = 0; index < bar_count; ++index) {
+      bar_values[index] = (plainroot_canvas_lua_value_v1) {
+          .struct_size = sizeof(bar_values[index]),
+          .type = PLAINROOT_CANVAS_LUA_VALUE_NUMBER,
+          .number_value = fmin(1.0, fmax(0.0, bars[index] * state->gain)),
+      };
+    }
   }
-  plainroot_canvas_lua_value_v1 waveform_values[PLAINROOT_AUDIO_WAVEFORM_FRAMES] = {0};
+  plainroot_canvas_lua_value_v1 waveform_values[PLAINROOT_AUDIO_WAVEFORM_FRAMES];
   const uint32_t waveform_count = context->frame->struct_size >=
           offsetof(plainroot_plugin_frame_v1, waveform_frames) +
               sizeof(context->frame->waveform_frames) &&
@@ -435,10 +441,11 @@ static int render_view(void* plugin_instance, void* view_instance,
              : PLAINROOT_AUDIO_WAVEFORM_FRAMES)
       : 0;
   for (uint32_t index = 0; index < waveform_count; ++index) {
-    waveform_values[index].struct_size = sizeof(waveform_values[index]);
-    waveform_values[index].type = PLAINROOT_CANVAS_LUA_VALUE_NUMBER;
-    waveform_values[index].number_value =
-        fminf(1.0F, fmaxf(-1.0F, context->frame->waveform[index] * state->gain));
+    waveform_values[index] = (plainroot_canvas_lua_value_v1) {
+        .struct_size = sizeof(waveform_values[index]),
+        .type = PLAINROOT_CANVAS_LUA_VALUE_NUMBER,
+        .number_value = fminf(1.0F, fmaxf(-1.0F, context->frame->waveform[index] * state->gain)),
+    };
   }
   float area_width = state->width;
   float area_height = state->height;
@@ -467,7 +474,7 @@ static int render_view(void* plugin_instance, void* view_instance,
   bars_field.name = "bars";
   bars_field.name_length = 4;
   bars_field.children = bar_values;
-  bars_field.child_count = state->bar_count;
+  bars_field.child_count = bar_count;
   plainroot_canvas_lua_value_v1 waveform_field = {0};
   waveform_field.struct_size = sizeof(waveform_field);
   waveform_field.type = PLAINROOT_CANVAS_LUA_VALUE_ARRAY;
