@@ -21,6 +21,8 @@ parser.add_argument("--wave-line", action="store_true",
                     help="Measure the near-fullscreen Wave Line widget through Pluginsd")
 parser.add_argument("--check-cpu", action="store_true",
                     help="Enforce the Wave Line CPU budgets over at least 60 seconds per track")
+parser.add_argument("--virtual-output", action="store_true",
+                    help="Use the 60 Hz virtual output in a two-output debug session")
 args = parser.parse_args()
 if not 0 <= args.measure_seconds <= 120:
     parser.error("measurement duration must be between 0 and 120 seconds")
@@ -243,6 +245,27 @@ def standalone_test():
         setting("visualizer", "set", "source", "default")
 
 
+def use_virtual_output():
+    from widget_performance_live import hypr
+
+    outputs = json.loads(hypr("-j", "monitors"))
+    virtual = "plainroot-debug-2"
+    names = {output["name"] for output in outputs}
+    if len(names) != 2 or virtual not in names:
+        raise SystemExit("--virtual-output requires an isolated debug session with --monitors 2")
+    nested = names.difference({virtual}).pop()
+    # Give the debug-session launcher time to size its outer window.
+    time.sleep(2)
+    for rule in (
+        f"{{ output = {json.dumps(nested)}, disabled = true }}",
+        f'{{ output = "{virtual}", mode = "1920x1080@60", position = "0x0", scale = 1 }}',
+    ):
+        if hypr("eval", f"hl.monitor({rule})").strip() != "ok":
+            raise SystemExit("Unable to configure the isolated virtual output")
+    until(lambda: [output["name"] for output in json.loads(hypr("-j", "monitors"))] == [virtual],
+          "The isolated virtual output did not become the only enabled monitor")
+
+
 def measure(seconds):
     from widget_performance_live import hypr, sample, seed_weather, wait_for, widget_layers
 
@@ -315,6 +338,9 @@ def measure(seconds):
     if args.check_cpu:
         print("Wave Line CPU gate passed", flush=True)
 
+
+if args.virtual_output:
+    use_virtual_output()
 
 if args.measure_seconds:
     measure(args.measure_seconds)
