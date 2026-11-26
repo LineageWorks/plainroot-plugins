@@ -77,9 +77,12 @@ context.objects = [
 server = {**env, "PIPEWIRE_CONFIG_DIR": str(conf.parent)}
 for name, amplitude in [("silent", 0), ("signal", 15000)]:
     with wave.open(str(runtime / f"{name}.wav"), "wb") as audio:
-        audio.setparams((1, 2, 48000, 0, "NONE", ""))
-        data = array("h", (int(amplitude * math.sin(2 * math.pi * 440 * i / 48000))
-                           for i in range(4800))).tobytes()
+        audio.setparams((2, 2, 48000, 0, "NONE", ""))
+        samples = array("h")
+        for i in range(4800):
+            sample_value = int(amplitude * math.sin(2 * math.pi * 440 * i / 48000))
+            samples.extend((sample_value, sample_value))
+        data = samples.tobytes()
         audio.writeframes(data * max(150, (args.measure_seconds + 8) * 10))
 
 @contextmanager
