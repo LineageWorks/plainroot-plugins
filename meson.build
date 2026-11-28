@@ -86,7 +86,8 @@ test('Independently installed Lua widget packages', find_program('python3'),
      args: [files('tests/external_package_test.py'), desktop_host])
 
 placement_tests = executable('plainroot-widget-placement-tests', 'tests/placement_test.cpp',
-                             dependencies: desktop_dep)
+                             dependencies: desktop_dep,
+  build_by_default: get_option('build_tests'))
 test('Desktop widget placement and legacy migration', placement_tests,
      args: files('config/desktop.json'))
 
@@ -95,6 +96,7 @@ weather_service_tests = executable(
   ['tests/weather_service_test.cpp', 'src/desktop/weather.cpp', 'src/desktop/weather_service.cpp'],
   include_directories: include_directories('src'),
   dependencies: [desktop_dep, i18n_dep, net_dep, sqlite_dep, threads_dep],
+  build_by_default: get_option('build_tests'),
 )
 test('Weather forecast sharing, cancellation, and cache limits', find_program('python3'),
      args: [files('tests/weather_service_fixture.py'), weather_service_tests])
@@ -133,6 +135,7 @@ example_plugin = shared_module(
   'examples/example_plugin.c',
   include_directories: include_directories('src'),
   install: false,
+  build_by_default: get_option('build_tests'),
 )
 
 visualizer_view_args = [
@@ -152,6 +155,7 @@ sound_visualizer_plugin = shared_module(
   dependencies: [audio_dep, audio_visualizer_dep, canvas_lua_dep, render_dep,
                  core_dep],
   install: false,
+  build_by_default: get_option('build_tests'),
 )
 
 visualizer_overlay = executable(
@@ -194,30 +198,32 @@ plugin_loader_tests = executable(
   'plainroot-plugins-plugin-loader-tests',
   ['tests/plugin_loader_test.cpp', 'src/plugins/plugin_loader.cpp'],
   dependencies: [audio_dep, dl_dep, render_dep],
+  build_by_default: get_option('build_tests'),
 )
 
-test('plugin loader', plugin_loader_tests, args: [example_plugin.full_path()])
+test('plugin loader', plugin_loader_tests, args: [example_plugin])
 test('sound visualizer plugin loader', plugin_loader_tests,
-     args: [sound_visualizer_plugin.full_path(), 'sound-visualizer'])
+     args: [sound_visualizer_plugin, 'sound-visualizer'])
 test('sound visualizer legacy host palette', plugin_loader_tests,
-     args: [sound_visualizer_plugin.full_path(), 'sound-visualizer',
+     args: [sound_visualizer_plugin, 'sound-visualizer',
             '--legacy-host'])
 test('sound visualizer partial accent override', plugin_loader_tests,
-     args: [sound_visualizer_plugin.full_path(), 'sound-visualizer',
+     args: [sound_visualizer_plugin, 'sound-visualizer',
             '--accent-red-override'])
 test('sound visualizer waveform view', plugin_loader_tests,
-     args: [sound_visualizer_plugin.full_path(), 'sound-visualizer',
+     args: [sound_visualizer_plugin, 'sound-visualizer',
             meson.current_source_dir() / '../plainroot-audio-visualizer/views/wave.lua'])
 test('sound visualizer wave-line view', plugin_loader_tests,
-     args: [sound_visualizer_plugin.full_path(), 'sound-visualizer',
+     args: [sound_visualizer_plugin, 'sound-visualizer',
             meson.current_source_dir() / '../plainroot-audio-visualizer/views/wave_line.lua'])
 test('sound visualizer spectrum waves view', plugin_loader_tests,
-     args: [sound_visualizer_plugin.full_path(), 'sound-visualizer',
+     args: [sound_visualizer_plugin, 'sound-visualizer',
             meson.current_source_dir() / '../plainroot-audio-visualizer/views/spectrum_waves.lua'])
 
 canvas_theme_tests = executable(
   'plainroot-plugins-canvas-theme-tests',
   ['tests/canvas_theme_test.cpp', 'src/plugins/canvas_theme.cpp'],
   dependencies: [core_dep, ui_dep],
+  build_by_default: get_option('build_tests'),
 )
 test('Canvas theme snapshot integration', canvas_theme_tests)
