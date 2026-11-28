@@ -91,7 +91,8 @@ def main():
 
     def click_remove(layer):
         width, height = (monitors()[output][name] for name in ("width", "height"))
-        pointer = build / "plainroot-editor/plainroot-editor-virtual-pointer"
+        consumers_build = Path(os.environ["PLAINROOT_CONSUMERS_BUILD_ROOT"])
+        pointer = consumers_build / "plainroot-editor/plainroot-editor-virtual-pointer"
         subprocess.run([pointer, str(layer["x"] + layer["w"] - 24),
                         str(layer["y"] + 24), str(width), str(height)], check=True)
 

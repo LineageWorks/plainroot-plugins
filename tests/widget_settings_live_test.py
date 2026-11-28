@@ -47,7 +47,8 @@ def main():
         subprocess.run([build / "plainroot-panel/plainroot-panel-virtual-keyboard", *keys], check=True)
 
     def click(x, y):
-        pointer = build / "plainroot-editor/plainroot-editor-virtual-pointer"
+        consumers_build = Path(os.environ["PLAINROOT_CONSUMERS_BUILD_ROOT"])
+        pointer = consumers_build / "plainroot-editor/plainroot-editor-virtual-pointer"
         subprocess.run([pointer, str(x), str(y), str(width), str(height)], check=True)
 
     def layers():
