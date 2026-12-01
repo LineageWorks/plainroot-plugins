@@ -33,7 +33,7 @@ i18n_dep = dependency('plainroot-i18n', version: '>= 0.1.0')
 toolkit_dep = dependency('plainroot-toolkit', version: '>= 0.22.12')
 toolkit_lua_dep = dependency('plainroot-toolkit-lua')
 net_dep = dependency('plainroot-net')
-lua_dep = dependency('lua', version: ['>= 5.4', '< 5.5'])
+lua_dep = dependency('lua54', 'lua', version: ['>= 5.4', '< 5.5'])
 json_dep = dependency('jansson')
 sqlite_dep = dependency('sqlite3')
 threads_dep = dependency('threads')
@@ -138,14 +138,14 @@ example_plugin = shared_module(
   build_by_default: get_option('build_tests'),
 )
 
-visualizer_view_args = [
-  '-DPLAINROOT_AUDIO_VISUALIZER_VIEWS_DIR="' +
-    join_paths(get_option('prefix'), get_option('datadir'),
-               'plainroot-audio-visualizer', 'views') + '"',
-  '-DPLAINROOT_AUDIO_VISUALIZER_VIEWS_SOURCE_DIR="' +
-    (meson.current_source_dir() /
-     '../plainroot-audio-visualizer/views') + '"',
-]
+installed_visualizer_views = get_option('prefix') / get_option('datadir') / 'plainroot-audio-visualizer/views'
+visualizer_source = audio_visualizer_dep.get_variable(pkgconfig: 'srcdir', default_value: '')
+visualizer_views = installed_visualizer_views
+visualizer_view_args = ['-DPLAINROOT_AUDIO_VISUALIZER_VIEWS_DIR="' + installed_visualizer_views + '"']
+if visualizer_source != ''
+  visualizer_views = visualizer_source / 'views'
+  visualizer_view_args += ['-DPLAINROOT_AUDIO_VISUALIZER_VIEWS_SOURCE_DIR="' + visualizer_views + '"']
+endif
 
 sound_visualizer_plugin = shared_module(
   'plainroot-sound-visualizer',
@@ -212,13 +212,13 @@ test('sound visualizer partial accent override', plugin_loader_tests,
             '--accent-red-override'])
 test('sound visualizer waveform view', plugin_loader_tests,
      args: [sound_visualizer_plugin, 'sound-visualizer',
-            meson.current_source_dir() / '../plainroot-audio-visualizer/views/wave.lua'])
+            visualizer_views / 'wave.lua'])
 test('sound visualizer wave-line view', plugin_loader_tests,
      args: [sound_visualizer_plugin, 'sound-visualizer',
-            meson.current_source_dir() / '../plainroot-audio-visualizer/views/wave_line.lua'])
+            visualizer_views / 'wave_line.lua'])
 test('sound visualizer spectrum waves view', plugin_loader_tests,
      args: [sound_visualizer_plugin, 'sound-visualizer',
-            meson.current_source_dir() / '../plainroot-audio-visualizer/views/spectrum_waves.lua'])
+            visualizer_views / 'spectrum_waves.lua'])
 
 canvas_theme_tests = executable(
   'plainroot-plugins-canvas-theme-tests',
