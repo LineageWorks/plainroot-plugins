@@ -17,6 +17,8 @@ struct AudioSnapshot {
 
 class PipeWireCapture final {
  public:
+  static constexpr std::uint32_t default_spectrum_bins = 1024;
+
   PipeWireCapture() = default;
   PipeWireCapture(const PipeWireCapture&) = delete;
   PipeWireCapture& operator=(const PipeWireCapture&) = delete;
@@ -39,7 +41,7 @@ class PipeWireCapture final {
 
   plainroot_audio_capture* capture_ = nullptr;
   int activity_fd_ = -1;
-  std::uint32_t spectrum_bins_ = 2048;
+  std::uint32_t spectrum_bins_ = default_spectrum_bins;
   int autosensitivity_ = 1;
   double noise_reduction_ = 0.35;
   int low_cutoff_hz_ = 50;

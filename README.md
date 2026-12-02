@@ -105,7 +105,8 @@ active drag or exits edit mode. Use the settings icon or select a widget and
 press F2 to open its configuration. Clock offers 12- and 24-hour display.
 Weather uses a location name and decimal latitude and longitude. Sound
 visualizer offers Bars, Wave, Wave Line, and Spectrum Waves. Bars supports
-1 to 1024 bars and Spectrum Waves uses 2 to 256 frequency bins. The widget can
+1 to 1024 bars and Spectrum Waves uses 2 to 256 frequency bins. Both views
+capture 1024 spectrum bins per channel, matching the API demo. The widget can
 use the session audio source, the default output, or a detected PipeWire
 input or output. Optional gain and accent color override the session values
 for the desktop widget. Save updates the changed widget and preserves its
