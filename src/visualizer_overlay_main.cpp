@@ -276,6 +276,9 @@ class OverlayRuntime final {
     if (preset != nullptr) {
       if (preset->visualizer.view == desktop::VisualizerView::bars)
         plugin_settings_["view"] = preset->widget_script.string();
+      if (preset->visualizer.stroke_width)
+        plugin_settings_["stroke_width"] = std::to_string(*preset->visualizer.stroke_width);
+      plugin_settings_["opacity"] = std::to_string(preset->visualizer.opacity_percent / 100.0);
       set_placement_settings(*preset, output->second, plugin_settings_);
     }
     const auto& view = plugin_settings_.at("view");

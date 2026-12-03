@@ -242,3 +242,15 @@ msgstr "יש להזין הגבר בין 0 ל־10."
 
 msgid "Enter a color in #RRGGBB format."
 msgstr "יש להזין צבע בתבנית #RRGGBB."
+
+msgid "Stroke width (px)"
+msgstr "עובי הקו (פיקסלים)"
+
+msgid "1–32 px. Leave blank for automatic width."
+msgstr "1–32 פיקסלים. שדה ריק לבחירת עובי אוטומטית."
+
+msgid "Opacity (%)"
+msgstr "אטימות (%)"
+
+msgid "Enter a whole number from 0 to 100."
+msgstr "יש להזין מספר שלם מ־0 עד 100."

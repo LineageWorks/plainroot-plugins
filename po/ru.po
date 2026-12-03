@@ -242,3 +242,15 @@ msgstr "Введите усиление от 0 до 10."
 
 msgid "Enter a color in #RRGGBB format."
 msgstr "Введите цвет в формате #RRGGBB."
+
+msgid "Stroke width (px)"
+msgstr "Толщина линии (пикс.)"
+
+msgid "1–32 px. Leave blank for automatic width."
+msgstr "1–32 пикс. Пустое поле — автоподбор."
+
+msgid "Opacity (%)"
+msgstr "Непрозрачность (%)"
+
+msgid "Enter a whole number from 0 to 100."
+msgstr "Введите целое число от 0 до 100."

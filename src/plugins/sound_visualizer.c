@@ -41,6 +41,8 @@ struct visualizer_state {
   uint32_t requested_bar_count;
   int waveform_only;
   float gain;
+  float stroke_width;
+  float opacity;
   float gap;
   float corner_radius;
   float color[4];
@@ -195,6 +197,7 @@ static void* create_instance(const plainroot_plugin_host_v1* host) {
   }
   state->bar_count = 24;
   state->gain = 1.0F;
+  state->opacity = 1.0F;
   strcpy(state->view_name, "bars");
   state->gap = 4.0F;
   state->corner_radius = 6.0F;
@@ -250,6 +253,12 @@ static int configure_instance(void* instance,
     } else if (strcmp(key, "gain") == 0) {
       state->gain = number_setting(value, -1.0F);
       if (state->gain < 0.0F || state->gain > 10.0F) return 0;
+    } else if (strcmp(key, "stroke_width") == 0) {
+      state->stroke_width = number_setting(value, -1.0F);
+      if (state->stroke_width < 1.0F || state->stroke_width > 32.0F) return 0;
+    } else if (strcmp(key, "opacity") == 0) {
+      state->opacity = number_setting(value, -1.0F);
+      if (state->opacity < 0.0F || state->opacity > 1.0F) return 0;
     } else if (strcmp(key, "gap") == 0) {
       state->gap = number_setting(value, -1.0F);
       if (state->gap < 0.0F || state->gap > 256.0F) return 0;
@@ -482,19 +491,15 @@ static int render_view(void* plugin_instance, void* view_instance,
   waveform_field.name_length = 8;
   waveform_field.children = waveform_values;
   waveform_field.child_count = waveform_count;
-  plainroot_canvas_lua_value_v1 view_settings[2] = {0};
-  view_settings[0].struct_size = sizeof(view_settings[0]);
-  view_settings[0].type = PLAINROOT_CANVAS_LUA_VALUE_NUMBER;
-  view_settings[0].name = "gap";
-  view_settings[0].name_length = 3;
-  view_settings[0].number_value = state->gap;
-  view_settings[1].struct_size = sizeof(view_settings[1]);
-  view_settings[1].type = PLAINROOT_CANVAS_LUA_VALUE_NUMBER;
-  view_settings[1].name = "corner_radius";
-  view_settings[1].name_length = 13;
-  view_settings[1].number_value = state->corner_radius;
-  plainroot_canvas_lua_value_v1 data_fields[] = {bars_field, waveform_field,
-                                                view_settings[0], view_settings[1]};
+  plainroot_canvas_lua_value_v1 data_fields[] = {
+      bars_field, waveform_field,
+      {.struct_size = sizeof(bars_field), .type = PLAINROOT_CANVAS_LUA_VALUE_NUMBER,
+       .name = "gap", .name_length = sizeof("gap") - 1, .number_value = state->gap},
+      {.struct_size = sizeof(bars_field), .type = PLAINROOT_CANVAS_LUA_VALUE_NUMBER,
+       .name = "corner_radius", .name_length = sizeof("corner_radius") - 1, .number_value = state->corner_radius},
+      {.struct_size = sizeof(bars_field), .type = PLAINROOT_CANVAS_LUA_VALUE_NUMBER,
+       .name = "stroke_width", .name_length = sizeof("stroke_width") - 1, .number_value = state->stroke_width},
+  };
   plainroot_canvas_lua_context_v1 lua_context = {0};
   lua_context.struct_size = sizeof(lua_context);
   lua_context.area.struct_size = sizeof(lua_context.area);
@@ -505,8 +510,11 @@ static int render_view(void* plugin_instance, void* view_instance,
   lua_context.area.scale = 1.0F;
   lua_context.theme.struct_size = sizeof(lua_context.theme);
   set_visualizer_theme(&lua_context, state, view->host);
+  for (size_t role = 0; role < PLAINROOT_CANVAS_LUA_THEME_COLOR_COUNT; ++role)
+    lua_context.theme.colors[role][3] *= state->opacity;
   lua_context.data = data_fields;
-  lua_context.data_count = 4;
+  lua_context.data_count = sizeof(data_fields) / sizeof(data_fields[0]);
+  if (state->stroke_width == 0.0F) --lua_context.data_count;
   plainroot_render_command_list_v2* commands =
       plainroot_render_command_list_v2_create();
   if (commands == NULL) return 1;

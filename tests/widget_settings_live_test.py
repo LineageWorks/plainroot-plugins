@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 source = Path(__file__).resolve().parents[1]
 workspace = source.parent
@@ -44,7 +45,16 @@ def main():
                               capture_output=True, check=check, text=True).stdout.strip()
 
     def key(*keys):
-        subprocess.run([build / "plainroot-panel/plainroot-panel-virtual-keyboard", *keys], check=True)
+        # The virtual keyboard roundtrip acknowledges the compositor. Give the
+        # widget host time to process each event before moving focus again.
+        for stroke in keys:
+            subprocess.run([build / "plainroot-panel/plainroot-panel-virtual-keyboard", stroke], check=True)
+            time.sleep(0.06)
+
+    def enter_number(*keys):
+        # Let Wayland activate text input on the newly focused field.
+        time.sleep(0.2)
+        key("ctrl-a", *keys)
 
     def click(x, y):
         consumers_build = Path(os.environ["PLAINROOT_CONSUMERS_BUILD_ROOT"])
@@ -124,20 +134,36 @@ def main():
             wait_for(lambda: settings(1)["latitude"] == 31, "Weather coordinates did not save")
             wait_for_reload(weather, old_weather)
 
+            visualizer_background = sample_modal_pixel()
             old_visualizer = pid(visualizer)
             open_gear(2)
             key("enter", "down", "down", "down", "enter",
-                "tab", "enter", "down", "enter", "tab", "ctrl-a", "3", "2",
-                "tab", "2", "tab", "tab", "tab", "enter")
+                "tab", "enter", "down", "enter", "tab")
+            enter_number("3", "2")
+            key("tab")
+            enter_number("2")
+            key("tab", "tab")
+            enter_number("7")
+            key("tab")
+            enter_number("4", "5")
+            key("tab", "tab", "enter")
             expected = {"bar_count": 32, "view": "spectrum_waves", "gain": 2,
+                        "stroke_width": 7, "opacity_percent": 45,
                         "source": {"kind": "default"}}
             wait_for(lambda: settings(2) == expected, "Sound visualizer options did not save")
             wait_for_reload(visualizer, old_visualizer)
 
+            wait_for(lambda: sample_modal_pixel() == visualizer_background, "settings dialog did not close")
             old_visualizer = pid(visualizer)
-            open_gear(2)
-            key("enter", "up", "enter", "tab", "tab", "ctrl-a", "delete",
-                "tab", "tab", "tab", "enter")
+            key("f2")
+            wait_for(lambda: sample_modal_pixel() != visualizer_background, "saved visualizer settings did not reopen")
+            key("enter", "up", "enter", "tab", "tab")
+            enter_number("delete")
+            key("tab", "tab")
+            enter_number("delete")
+            key("tab")
+            enter_number("1", "0", "0")
+            key("tab", "tab", "enter")
             expected = {"bar_count": 32, "view": "wave_line", "source": {"kind": "default"}}
             wait_for(lambda: settings(2) == expected, "Wave Line did not save with inherited gain")
             wait_for_reload(visualizer, old_visualizer)

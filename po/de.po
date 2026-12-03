@@ -242,3 +242,15 @@ msgstr "Eine Verstärkung von 0 bis 10 eingeben."
 
 msgid "Enter a color in #RRGGBB format."
 msgstr "Eine Farbe im Format #RRGGBB eingeben."
+
+msgid "Stroke width (px)"
+msgstr "Linienbreite (px)"
+
+msgid "1–32 px. Leave blank for automatic width."
+msgstr "1–32 px. Leer lassen für automatische Breite."
+
+msgid "Opacity (%)"
+msgstr "Deckkraft (%)"
+
+msgid "Enter a whole number from 0 to 100."
+msgstr "Geben Sie eine ganze Zahl von 0 bis 100 ein."

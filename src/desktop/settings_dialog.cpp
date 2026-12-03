@@ -52,11 +52,17 @@ bool uses_density(VisualizerView view) {
   return view == VisualizerView::bars || view == VisualizerView::spectrum_waves;
 }
 
+bool uses_stroke(VisualizerView view) {
+  return view == VisualizerView::wave_line || view == VisualizerView::spectrum_waves;
+}
+
 constexpr size_t view_field = 0;
 constexpr size_t source_field = 1;
 constexpr size_t density_field = 2;
 constexpr size_t gain_field = 3;
 constexpr size_t accent_field = 4;
+constexpr size_t stroke_field = 5;
+constexpr size_t opacity_field = 6;
 
 template <class Number>
 std::optional<Number> number(std::string_view value) {
@@ -218,7 +224,12 @@ bool SettingsDialog::add_visualizer_fields(plainroot_ui_widget* form, const Visu
       !add_field(form, gain_field, tr("Gain"), options.gain ? std::format("{}", *options.gain) : "", 24, true,
                  tr("From 0 to 10. Leave blank to use session gain.")) ||
       !add_field(form, accent_field, tr("Accent color"), options.accent_color, 7, true,
-                 tr("Use #RRGGBB or leave blank to use the session accent."))) return false;
+                 tr("Use #RRGGBB or leave blank to use the session accent.")) ||
+      !add_field(form, stroke_field, tr("Stroke width (px)"),
+                 options.stroke_width ? std::format("{}", *options.stroke_width) : "", 24, true,
+                 tr("1–32 px. Leave blank for automatic width.")) ||
+      !add_field(form, opacity_field, tr("Opacity (%)"), std::to_string(options.opacity_percent), 3, true,
+                 tr("Enter a whole number from 0 to 100."))) return false;
 
   const std::array<std::string_view, visualizer_views.size()> view_labels{
       tr("Bars"), tr("Wave"), tr("Wave Line"), tr("Spectrum Waves")};
@@ -245,6 +256,8 @@ void SettingsDialog::update_visualizer_fields() {
   if (view) {
     (void)plainroot_ui_widget_set_visible_v1(
         fields_[density_field].group, uses_density(static_cast<VisualizerView>(*view)));
+    (void)plainroot_ui_widget_set_visible_v1(
+        fields_[stroke_field].group, uses_stroke(static_cast<VisualizerView>(*view)));
   }
 }
 
@@ -401,6 +414,17 @@ bool SettingsDialog::read(Widget& widget) {
       const auto accent = text(fields_[accent_field].input);
       if (!validate(accent_field, accent.empty() || valid_visualizer_accent(accent)
           ? nullptr : tr("Enter a color in #RRGGBB format."))) return focus_invalid(accent_field);
+      if (uses_stroke(options.view)) {
+        const auto width_text = text(fields_[stroke_field].input);
+        const auto width = number<double>(width_text);
+        if (!validate(stroke_field, width_text.empty() || (width && *width >= 1 && *width <= 32)
+            ? nullptr : tr("1–32 px. Leave blank for automatic width."))) return focus_invalid(stroke_field);
+        options.stroke_width = width;
+      }
+      const auto opacity = number<int>(text(fields_[opacity_field].input));
+      if (!validate(opacity_field, opacity && *opacity >= 0 && *opacity <= 100
+          ? nullptr : tr("Enter a whole number from 0 to 100."))) return focus_invalid(opacity_field);
+      options.opacity_percent = *opacity;
       options.source = audio_sources_[selected_source_].source;
       options.gain = gain;
       options.accent_color = accent;

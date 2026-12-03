@@ -30,6 +30,8 @@ struct VisualizerOptions {
   std::optional<VisualizerSource> source;
   std::optional<double> gain;
   std::string accent_color;
+  std::optional<double> stroke_width;
+  int opacity_percent = 100;
 };
 
 bool valid_visualizer_accent(std::string_view value);

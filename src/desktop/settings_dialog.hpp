@@ -50,7 +50,7 @@ class SettingsDialog final {
   plainroot_ui_widget* root_ = nullptr;
   plainroot_ui_widget* error_ = nullptr;
   plainroot_ui_widget* initial_focus_ = nullptr;
-  std::array<Field, 5> fields_{};
+  std::array<Field, 7> fields_{};
   plainroot_ui_widget* source_menu_ = nullptr;
   std::vector<AudioSourceOption> audio_sources_;
   size_t selected_source_ = 0;

@@ -242,3 +242,15 @@ msgstr "أدخل قيمة تضخيم من 0 إلى 10."
 
 msgid "Enter a color in #RRGGBB format."
 msgstr "أدخل لونًا بتنسيق #RRGGBB."
+
+msgid "Stroke width (px)"
+msgstr "عرض الخط (بكسل)"
+
+msgid "1–32 px. Leave blank for automatic width."
+msgstr "من 1 إلى 32 بكسل. اتركه فارغًا للعرض التلقائي."
+
+msgid "Opacity (%)"
+msgstr "العتامة (٪)"
+
+msgid "Enter a whole number from 0 to 100."
+msgstr "أدخل عددًا صحيحًا من 0 إلى 100."

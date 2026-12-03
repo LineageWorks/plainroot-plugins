@@ -77,7 +77,7 @@ int main(int argc, char** argv) {
     forecast.longitude = 151.2093;
     require(save_settings(configured, configured, settings_revision, forecast), "save weather settings");
     auto bars = find_widget(preset, "visualizer");
-    bars.visualizer = {32, VisualizerView::spectrum_waves, VisualizerSource{2, "fixture.output"}, 0.0, "#AAbbCC"};
+    bars.visualizer = {32, VisualizerView::spectrum_waves, VisualizerSource{2, "fixture.output"}, 0.0, "#AAbbCC", 3.5, 0};
     require(save_settings(configured, configured, settings_revision, bars), "save visualizer settings");
     const auto settings = load_config(configured);
     require(find_widget(settings, "clock").time_format == "12h" &&
@@ -88,14 +88,15 @@ int main(int argc, char** argv) {
             saved_forecast.longitude == forecast.longitude, "weather location round-trips");
     const auto& styled = find_widget(settings, "visualizer").visualizer;
     require(styled.bar_count == 32 && styled.view == bars.visualizer.view && styled.source == bars.visualizer.source &&
-            styled.gain == 0.0 && styled.accent_color == "#AAbbCC", "visualizer settings round-trip");
+            styled.gain == 0.0 && styled.stroke_width == 3.5 && styled.opacity_percent == 0 &&
+            styled.accent_color == "#AAbbCC", "visualizer settings round-trip");
     bars.visualizer = {};
     bars.visualizer.bar_count = 32;
     require(save_settings(configured, configured, settings_revision, bars), "clear visualizer overrides");
     const auto reset = load_config(configured);
     const auto& inherited = find_widget(reset, "visualizer").visualizer;
     require(inherited.view == VisualizerView::bars && !inherited.source && !inherited.gain &&
-            inherited.accent_color.empty(), "cleared overrides inherit session values");
+            !inherited.stroke_width && inherited.opacity_percent == 100 && inherited.accent_color.empty(), "cleared overrides inherit session values");
     bars.visualizer.bar_count = 1025;
     try {
       (void)save_settings(configured, configured, settings_revision, bars);

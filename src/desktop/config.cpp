@@ -239,6 +239,13 @@ static void read_settings(Widget& widget, const json_t* settings) {
         if (gain < 0.0) throw std::runtime_error("gain must be between 0 and 10");
         options.gain = gain;
       }
+      if (json_object_get(settings, "stroke_width")) {
+        const auto width = coordinate(settings, "stroke_width", 32.0);
+        if (width < 1.0) throw std::runtime_error("stroke_width must be between 1 and 32");
+        options.stroke_width = width;
+      }
+      if (json_object_get(settings, "opacity_percent"))
+        options.opacity_percent = integer(settings, "opacity_percent", 0, 100);
       if (json_object_get(settings, "accent_color")) {
         options.accent_color = field(settings, "accent_color");
         if (!valid_visualizer_accent(options.accent_color))
@@ -475,7 +482,7 @@ bool save_settings(const fs::path& source, const fs::path& destination,
         const auto& visualizer = widget.visualizer;
         values.reset(json_pack("{s:i}", "bar_count", visualizer.bar_count));
         if (!values) break;
-        for (const char* key : {"view", "source", "gain", "accent_color"})
+        for (const char* key : {"view", "source", "gain", "accent_color", "stroke_width", "opacity_percent"})
           json_object_del(settings, key);
         const auto set = [&](const char* key, json_t* value) {
           if (json_object_set_new(values.get(), key, value) != 0)
@@ -488,6 +495,8 @@ bool save_settings(const fs::path& source, const fs::path& destination,
           set("source", visualizer.source->kind == 0 ? json_pack("{s:s}", "kind", kind.data()) :
               json_pack("{s:s,s:s}", "kind", kind.data(), "node", visualizer.source->node.c_str()));
         }
+        if (visualizer.stroke_width) set("stroke_width", json_real(*visualizer.stroke_width));
+        if (visualizer.opacity_percent != 100) set("opacity_percent", json_integer(visualizer.opacity_percent));
         if (visualizer.gain) set("gain", json_real(*visualizer.gain));
         if (!visualizer.accent_color.empty())
           set("accent_color", json_string(visualizer.accent_color.c_str()));

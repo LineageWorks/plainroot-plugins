@@ -146,6 +146,10 @@ int main(int argc, char** argv) {
   std::map<std::string, std::string> settings;
   if (waveform_view) settings.emplace("view", view_path);
   if (accent_red_override) settings.emplace("color_r", "0.9");
+  if (waveform_view) {
+    settings.emplace("opacity", "0.375");
+    settings.emplace("stroke_width", "7.5");
+  }
   assert(instance->configure(settings, &error));
   assert(instance->create_views(&host, &error));
   assert(instance->view_count() == 1);
@@ -180,7 +184,9 @@ int main(int argc, char** argv) {
         assert(command.base.bar_count > 2);
         assert(command.base.spectrum_count == command.base.bar_count * 6);
         assert(command.base.spectrum != nullptr);
-        assert(command.base.corner_radius > 0.0F);
+        assert(command.base.corner_radius == 7.5F);
+        for (std::uint32_t point = 0; point < command.base.bar_count; ++point)
+          assert(command.base.spectrum[point * 6 + 5] == 0.375);
         if (waveform_view && !spectrum_waves_view) {
           const double background_luminance =
               relative_luminance(0.96, 0.96, 0.96);
@@ -209,7 +215,7 @@ int main(int argc, char** argv) {
       } else {
         assert(command.base.width > 0.0F);
         assert(command.base.height > 0.0F);
-        assert(command.base.color[3] > 0.0F);
+        assert(command.base.color[3] == (waveform_view ? 0.375F : 1.0F));
         if (legacy_host) {
           assert(std::abs(command.base.color[0] - 0.25F) < 0.001F);
           assert(std::abs(command.base.color[1] - 0.80F) < 0.001F);
@@ -232,6 +238,16 @@ int main(int argc, char** argv) {
     assert(command.base.type == PLAINROOT_RENDER_COMMAND_TEXT);
     assert(std::strcmp(command.base.text, "PlainrootDE") == 0);
     assert(command.base.font_size == 24.0F);
+  }
+  if (waveform_view && (spectrum_waves_view || std::strstr(view_path, "wave_line.lua"))) {
+    settings["gain"] = "0";
+    assert(instance->configure(settings, &error));
+    plainroot::render::CommandListV2 quiet;
+    assert(instance->render(frame, &quiet, &error));
+    plainroot::render::CommandV2 baseline{};
+    assert(quiet.size() == 1 && quiet.get(0, &baseline));
+    assert(baseline.base.type == PLAINROOT_RENDER_COMMAND_RECTANGLE);
+    assert(baseline.base.height == 7.5F && baseline.base.color[3] == 0.375F);
   }
   if (sound_visualizer)
     assert(legacy_host ? canvas_theme_callback_calls == 0
