@@ -144,29 +144,33 @@ msgstr "١٢ ساعة"
 msgid "24-hour"
 msgstr "٢٤ ساعة"
 
-msgid "Location name"
-msgstr "اسم الموقع"
+msgid "Location"
+msgstr "الموقع"
 
-msgid "Latitude"
-msgstr "خط العرض"
+#, c-format
+msgid "Coordinates: %s, %s"
+msgstr "الإحداثيات: %s، %s"
 
-msgid "Longitude"
-msgstr "خط الطول"
+msgid "Searching…"
+msgstr "جارٍ البحث…"
+
+msgid "Enter at least two characters."
+msgstr "أدخل حرفين على الأقل."
+
+msgid "Location search unavailable."
+msgstr "البحث عن المواقع غير متاح."
+
+msgid "No matching locations."
+msgstr "لم يُعثر على مواقع مطابقة."
+
+msgid "Select a location from the search results."
+msgstr "اختر موقعًا من نتائج البحث."
 
 msgid "Cancel"
 msgstr "إلغاء"
 
 msgid "Save"
 msgstr "حفظ"
-
-msgid "Enter a location name."
-msgstr "أدخل اسم الموقع."
-
-msgid "Enter a latitude from −90 to 90."
-msgstr "أدخل خط عرض من −٩٠ إلى ٩٠."
-
-msgid "Enter a longitude from −180 to 180."
-msgstr "أدخل خط طول من −١٨٠ إلى ١٨٠."
 
 msgid "Enter a whole number from 1 to 1024."
 msgstr "أدخل عددًا صحيحًا من ١ إلى ١٠٢٤."

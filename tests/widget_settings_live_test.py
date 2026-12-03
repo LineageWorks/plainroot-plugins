@@ -130,12 +130,13 @@ def main():
             old_weather = pid(weather)
             open_gear(1)
             modal = sample_modal_pixel()
-            key("tab", "ctrl-a", "9", "9", "tab", "tab", "tab", "enter")
+            enter_number("9", "9")
+            key("tab", "tab", "enter")
             assert settings(1) == preset["widgets"][1]["settings"]
-            assert sample_modal_pixel() == modal, "the dialog closed with invalid coordinates"
-            key("ctrl-a", "3", "1", "tab", "tab", "tab", "enter")
-            wait_for(lambda: settings(1)["latitude"] == 31, "Weather coordinates did not save")
-            wait_for_reload(weather, old_weather)
+            assert sample_modal_pixel() == modal, "an unmatched search closed the dialog"
+            key("escape")
+            wait_for(lambda: sample_modal_pixel() == desktop, "weather settings did not close")
+            assert pid(weather) == old_weather
 
             visualizer_background = sample_modal_pixel()
             old_visualizer = pid(visualizer)

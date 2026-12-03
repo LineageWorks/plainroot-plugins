@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <memory>
 #include <set>
 #include <stdexcept>
@@ -238,7 +239,9 @@ static void read_settings(Widget& widget, const json_t* settings) {
       }
       break;
     case Kind::weather:
-      widget.location = field(settings, "location");
+      widget.location = field(settings, "location", max_location_bytes);
+      if (json_object_get(settings, "location_id"))
+        widget.location_id = integer(settings, "location_id", 1, std::numeric_limits<int>::max());
       widget.latitude = coordinate(settings, "latitude", 90.0);
       widget.longitude = coordinate(settings, "longitude", 180.0);
       break;
@@ -508,6 +511,8 @@ bool save_settings(const fs::path& source, const fs::path& destination,
         values.reset(json_pack("{s:s%,s:f,s:f}", "location", widget.location.data(),
                               widget.location.size(), "latitude", widget.latitude,
                               "longitude", widget.longitude));
+        if (widget.location_id) set("location_id", json_integer(widget.location_id));
+        else json_object_del(settings, "location_id");
         break;
       case Kind::visualizer: {
         const auto& visualizer = widget.visualizer;

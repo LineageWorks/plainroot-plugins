@@ -144,29 +144,33 @@ msgstr "12 שעות"
 msgid "24-hour"
 msgstr "24 שעות"
 
-msgid "Location name"
-msgstr "שם המקום"
+msgid "Location"
+msgstr "מיקום"
 
-msgid "Latitude"
-msgstr "קו רוחב"
+#, c-format
+msgid "Coordinates: %s, %s"
+msgstr "קואורדינטות: %s, %s"
 
-msgid "Longitude"
-msgstr "קו אורך"
+msgid "Searching…"
+msgstr "מתבצע חיפוש…"
+
+msgid "Enter at least two characters."
+msgstr "יש להקליד שני תווים לפחות."
+
+msgid "Location search unavailable."
+msgstr "חיפוש המיקומים אינו זמין."
+
+msgid "No matching locations."
+msgstr "לא נמצאו מיקומים תואמים."
+
+msgid "Select a location from the search results."
+msgstr "יש לבחור מיקום מתוצאות החיפוש."
 
 msgid "Cancel"
 msgstr "ביטול"
 
 msgid "Save"
 msgstr "שמירה"
-
-msgid "Enter a location name."
-msgstr "יש להזין שם מקום."
-
-msgid "Enter a latitude from −90 to 90."
-msgstr "יש להזין קו רוחב בין −90 ל־90."
-
-msgid "Enter a longitude from −180 to 180."
-msgstr "יש להזין קו אורך בין −180 ל־180."
 
 msgid "Enter a whole number from 1 to 1024."
 msgstr "יש להזין מספר שלם בין 1 ל־1024."

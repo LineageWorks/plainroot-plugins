@@ -52,6 +52,7 @@ struct Layer {
   std::atomic<bool>* dialog_or_restack = nullptr;
   SettingsDialog dialog;
   plainroot_toolkit_application* app = nullptr;
+  plainroot_toolkit_window* window = nullptr;
   bool rtl = false;
   int width{}, height{};
   std::vector<Widget> widgets;
@@ -118,7 +119,7 @@ struct Layer {
   void configure_at(size_t index) {
     if (dialog.open()) return;
     selected = index;
-    dialog.show(context.get(), widgets[index], [this, index](const Widget& settings) {
+    dialog.show(context.get(), window, widgets[index], [this, index](const Widget& settings) {
       // The modal captures input, so the selected widget stays at this index.
       auto draft = settings;
       (*configure)(draft);
@@ -475,7 +476,7 @@ void run_editor(const std::vector<Widget>& widgets, const std::string& selected,
     surface.keyboard_interactivity = PLAINROOT_TOOLKIT_LAYER_KEYBOARD_ON_DEMAND;
     surface.ui_context = saved.context.get();
     surface.transparent = 1;
-    plainroot_toolkit_window* window = nullptr;
+    auto& window = saved.window;
     if (plainroot_toolkit_window_create_layer_v1(app.get(), &surface, nullptr, nullptr, &window,
           error.data(), error.size()) != PLAINROOT_TOOLKIT_RESULT_OK)
       throw std::runtime_error(error.data());

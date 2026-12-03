@@ -1,5 +1,6 @@
 #include "widget.hpp"
 
+#include "geocoding.hpp"
 #include "localization.hpp"
 #include "placement_channel.hpp"
 #include "service.hpp"
@@ -315,25 +316,6 @@ bool set_widget_bounds(Resources& resources, Bounds& previous, Bounds bounds) {
   return true;
 }
 
-struct PublishedState {
-  Resources* resources;
-  Bindings bindings;
-
-  static void display(void* data) noexcept {
-    auto& state = *static_cast<PublishedState*>(data);
-    try {
-      apply(state.resources->view, state.bindings);
-      if (state.resources->window)
-        plainroot_toolkit_window_request_redraw(state.resources->window);
-    } catch (const std::exception& e) {
-      std::fprintf(stderr, "plainroot-pluginsd: %s\n", e.what());
-      plainroot_toolkit_application_quit(state.resources->app);
-    }
-  }
-
-  static void destroy(void* data) { delete static_cast<PublishedState*>(data); }
-};
-
 struct Watch {
   GSource* source = nullptr;
 
@@ -350,6 +332,12 @@ struct Watch {
   }
 };
 
+Bindings weather_bindings(const Widget& widget, const std::optional<ForecastSnapshot>& forecast) {
+  auto inputs = weather_input(widget, forecast.value_or(ForecastSnapshot{}));
+  if (!forecast) inputs["status"] = tr("Loading forecast…");
+  return evaluate_service(widget.service_script, inputs);
+}
+
 struct PlacementWatch {
   Resources& resources;
   Widget widget;
@@ -358,6 +346,11 @@ struct PlacementWatch {
   Bounds bounds;
   Bindings forecast_bindings;
   Watch channel;
+  std::optional<ForecastSnapshot> forecast;
+
+  void refresh_weather() {
+    update_bindings(resources, forecast_bindings, weather_bindings(widget, forecast));
+  }
 
   void update(const WidgetUpdate& update) {
     if (update.changes & WidgetUpdate::placement_changed) {
@@ -366,8 +359,8 @@ struct PlacementWatch {
       (void)set_widget_bounds(resources, bounds, next);
     }
     if (widget.kind == Kind::weather && (update.changes & WidgetUpdate::forecast_changed)) {
-      update_bindings(resources, forecast_bindings,
-                      evaluate_service(widget.service_script, weather_input(widget, update.forecast)));
+      forecast = update.forecast;
+      refresh_weather();
     }
   }
 
@@ -465,14 +458,23 @@ struct ClockWatch {
   }
 };
 
-void run_weather_updates(Resources& resources, const Widget& widget, std::stop_token stop) {
-  Bindings previous;
-  const auto publish = [&resources, &previous](Bindings bindings) {
-    if (bindings == previous) return;
-    previous = bindings;
-    auto update = std::make_unique<PublishedState>(PublishedState{&resources, std::move(bindings)});
-    if (plainroot_toolkit_application_post_v1(resources.app, PublishedState::display,
-        update.get(), PublishedState::destroy) == PLAINROOT_TOOLKIT_RESULT_OK)
+void run_weather_updates(PlacementWatch& placement, const Widget& widget, std::stop_token stop) {
+  struct Update {
+    PlacementWatch& placement;
+    ForecastSnapshot forecast;
+  };
+  const auto publish = [&placement](ForecastSnapshot forecast) {
+    auto update = std::make_unique<Update>(Update{placement, forecast});
+    if (plainroot_toolkit_application_post_v1(placement.resources.app, [](void* data) {
+      auto& update = *static_cast<Update*>(data);
+      try {
+        update.placement.forecast = update.forecast;
+        update.placement.refresh_weather();
+      } catch (const std::exception& error) {
+        std::fprintf(stderr, "plainroot-pluginsd: %s\n", error.what());
+        plainroot_toolkit_application_quit(update.placement.resources.app);
+      }
+    }, update.get(), [](void* data) { delete static_cast<Update*>(data); }) == PLAINROOT_TOOLKIT_RESULT_OK)
       (void)update.release();
   };
   try {
@@ -521,9 +523,7 @@ void create_surface(const Widget& widget, Resources& resources,
 
 Bindings initial_state(const Widget& widget, Resources& resources) {
   if (widget.kind == Kind::clock) return clock_state(widget, resources, local_time(std::time(nullptr)));
-  auto inputs = weather_input(widget, {});
-  inputs["status"] = tr("Loading forecast…");
-  return evaluate_service(widget.service_script, inputs);
+  return weather_bindings(widget, std::nullopt);
 }
 
 struct ClockWindow {
@@ -720,7 +720,19 @@ int run_widget(const Widget& widget, int placement_fd) {
   Error error{};
   PlacementWatch placement{resources, widget, static_cast<int>(output.width_logical),
                            static_cast<int>(output.height_logical), bounds,
-                           widget.kind == Kind::weather ? initial : Bindings{}, {}};
+                           widget.kind == Kind::weather ? initial : Bindings{}, {}, {}};
+  Geocoding geocoding;
+  if (widget.kind == Kind::weather) {
+    geocoding.resolve(widget, [&placement](const WeatherPlace& place) {
+      try {
+        placement.widget.location = place.label;
+        placement.refresh_weather();
+      } catch (const std::exception& error) {
+        std::fprintf(stderr, "plainroot-pluginsd: %s\n", error.what());
+        plainroot_toolkit_application_quit(placement.resources.app);
+      }
+    });
+  }
   if (placement_fd >= 0)
     placement.channel.attach(placement_fd, PlacementWatch::ready, &placement);
   ClockWatch clock{resources.app, [&](const auto& local) {
@@ -729,7 +741,7 @@ int run_widget(const Widget& widget, int placement_fd) {
   std::jthread updates;
   if (widget.kind == Kind::clock) clock.start();
   else if (placement_fd < 0)
-    updates = std::jthread([&](std::stop_token stop) { run_weather_updates(resources, widget, stop); });
+    updates = std::jthread([&](std::stop_token stop) { run_weather_updates(placement, widget, stop); });
   const auto result = plainroot_toolkit_application_run_v1(resources.app, error.data(), error.size());
   if (result != PLAINROOT_TOOLKIT_RESULT_OK) throw std::runtime_error(error.data());
   return 0;

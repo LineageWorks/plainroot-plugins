@@ -144,29 +144,33 @@ msgstr "12 часов"
 msgid "24-hour"
 msgstr "24 часа"
 
-msgid "Location name"
-msgstr "Название места"
+msgid "Location"
+msgstr "Местоположение"
 
-msgid "Latitude"
-msgstr "Широта"
+#, c-format
+msgid "Coordinates: %s, %s"
+msgstr "Координаты: %s, %s"
 
-msgid "Longitude"
-msgstr "Долгота"
+msgid "Searching…"
+msgstr "Поиск…"
+
+msgid "Enter at least two characters."
+msgstr "Введите не менее двух символов."
+
+msgid "Location search unavailable."
+msgstr "Поиск местоположения недоступен."
+
+msgid "No matching locations."
+msgstr "Подходящие места не найдены."
+
+msgid "Select a location from the search results."
+msgstr "Выберите место из результатов поиска."
 
 msgid "Cancel"
 msgstr "Отмена"
 
 msgid "Save"
 msgstr "Сохранить"
-
-msgid "Enter a location name."
-msgstr "Введите название места."
-
-msgid "Enter a latitude from −90 to 90."
-msgstr "Введите широту от −90 до 90."
-
-msgid "Enter a longitude from −180 to 180."
-msgstr "Введите долготу от −180 до 180."
 
 msgid "Enter a whole number from 1 to 1024."
 msgstr "Введите целое число от 1 до 1024."

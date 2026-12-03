@@ -106,7 +106,14 @@ press F2 to open its configuration. Clock offers a digital DSEG7 Classic face an
 Select a background color or leave the field blank to follow the theme. Background
 opacity ranges from 0% to 100%. Each clock saves its own settings. The digital
 face supports 12- and 24-hour time.
-Weather uses a location name and decimal latitude and longitude. Sound
+In Weather settings, type at least two characters of a city or postal code in
+Location, then choose a match and save. Matches come from Open-Meteo’s
+[geocoding API](https://open-meteo.com/en/docs/geocoding-api) using GeoNames data.
+The selected coordinates appear below the field and drive forecast updates.
+The widget saves the place ID to look up its name in the desktop language and
+keeps the saved name for offline use. Existing layouts keep their coordinates.
+
+Sound
 visualizer offers Bars, Wave, Wave Line, and Spectrum Waves. Bars supports
 1 to 1024 bars and Spectrum Waves uses 2 to 256 frequency bins. Both views
 capture 1024 spectrum bins per channel, matching the API demo. The widget can

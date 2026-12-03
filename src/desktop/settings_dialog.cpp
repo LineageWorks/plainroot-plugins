@@ -90,11 +90,13 @@ SettingsDialog::~SettingsDialog() {
   if (root_) reset();
 }
 
-void SettingsDialog::show(plainroot_ui_context* context, const Widget& widget, ConfigureWidget save,
+void SettingsDialog::show(plainroot_ui_context* context, plainroot_toolkit_window* window,
+                          const Widget& widget, ConfigureWidget save,
                           std::atomic<bool>& dialog_or_restack) {
   if (dialog_or_restack.exchange(true)) return;
   dialog_or_restack_ = &dialog_or_restack;
   context_ = context;
+  window_ = window;
   try {
     widget_ = widget;
     save_ = std::move(save);
@@ -106,6 +108,14 @@ void SettingsDialog::show(plainroot_ui_context* context, const Widget& widget, C
               PLAINROOT_UI_RESULT_OK) {
         (void)plainroot_ui_widget_accessibility_perform_action_v1(
             initial_focus_, PLAINROOT_UI_ACCESSIBILITY_ACTION_FOCUS);
+        if (widget.kind == Kind::weather)
+          geocoding_.resolve(widget, [this](const WeatherPlace& place) {
+            widget_->location_id = place.id;
+            if (place.label == selected_label_) return;
+            selected_label_ = widget_->location = place.label;
+            (void)plainroot_ui_widget_set_text_v1(fields_[0].input, selected_label_.data(), selected_label_.size());
+            plainroot_toolkit_window_request_redraw(window_);
+          });
         return;
       }
     }
@@ -140,10 +150,7 @@ bool SettingsDialog::build(const Widget& widget) {
       if (!add_clock_format(form, widget)) return false;
       break;
     case Kind::weather:
-      if (!add_field(form, 0, tr("Location name"), widget.location, 128, false) ||
-          !add_field(form, 1, tr("Latitude"), std::format("{}", widget.latitude), 32, true) ||
-          !add_field(form, 2, tr("Longitude"), std::format("{}", widget.longitude), 32, true))
-        return false;
+      if (!add_location_field(form, widget)) return false;
       break;
     case Kind::visualizer:
       if (!add_visualizer_fields(form, widget.visualizer)) return false;
@@ -173,12 +180,12 @@ bool SettingsDialog::build(const Widget& widget) {
 
 bool SettingsDialog::add_field(plainroot_ui_widget* form, size_t index, std::string_view name,
                                std::string_view value, uint32_t limit, bool ltr,
-                               std::string_view hint) {
+                               std::string_view hint, plainroot_ui_value_changed_fn changed) {
   auto* group = plainroot_ui_form_field_create_v1(context_, name.data(), name.size(),
                                                  hint.data(), hint.size(), 4, 0);
   if (!add(form, group)) return false;
   auto* input = plainroot_ui_text_field_create_v1(context_, value.data(), value.size(), nullptr, 0,
-                                                  limit, 0, nullptr, nullptr);
+                                                  limit, 0, changed, this);
   if (!add(group, input) ||
       plainroot_ui_widget_set_accessible_name_v1(input, name.data(), name.size()) != PLAINROOT_UI_RESULT_OK ||
       (ltr && plainroot_ui_widget_set_text_direction_v1(input, PLAINROOT_UI_TEXT_LTR) != PLAINROOT_UI_RESULT_OK))
@@ -186,6 +193,92 @@ bool SettingsDialog::add_field(plainroot_ui_widget* form, size_t index, std::str
   fields_[index] = {group, input};
   if (index == 0) initial_focus_ = input;
   return true;
+}
+
+bool SettingsDialog::add_location_field(plainroot_ui_widget* form, const Widget& widget) {
+  selected_label_ = widget.location;
+  if (!add_field(form, 0, tr("Location"), selected_label_, max_location_bytes, false, {},
+      [](void* data, plainroot_ui_widget*) { static_cast<SettingsDialog*>(data)->location_changed(); }))
+    return false;
+  for (auto& row : suggestions_) {
+    row = plainroot_ui_button_create_v1(context_, "", 0, 0, [](void* data, plainroot_ui_widget* button) {
+      auto& dialog = *static_cast<SettingsDialog*>(data);
+      const auto index = std::find(dialog.suggestions_.begin(), dialog.suggestions_.end(), button) -
+                         dialog.suggestions_.begin();
+      if (static_cast<size_t>(index) < dialog.places_.size()) dialog.select_place(dialog.places_[index]);
+    }, this);
+    if (!add(form, row) ||
+        plainroot_ui_button_set_style_v1(row, PLAINROOT_UI_BUTTON_STYLE_TEXT) != PLAINROOT_UI_RESULT_OK ||
+        plainroot_ui_button_set_text_alignment_v1(row, PLAINROOT_UI_ALIGN_START) != PLAINROOT_UI_RESULT_OK ||
+        plainroot_ui_widget_set_visible_v1(row, 0) != PLAINROOT_UI_RESULT_OK) return false;
+  }
+  location_status_ = plainroot_ui_label_create_v1(context_, "", 0, PLAINROOT_UI_COLOR_ON_SURFACE_VARIANT_V3, 0);
+  if (!add(form, location_status_)) return false;
+  show_coordinates();
+  return true;
+}
+
+void SettingsDialog::show_coordinates() {
+  const auto coordinate = [](double value) {
+    char buffer[64];
+    size_t length = 0;
+    if (plainroot_i18n_format_number_for_tag_v1(nullptr, value, 1, 0, 5, 0, buffer, sizeof(buffer),
+                                               &length) == PLAINROOT_I18N_RESULT_OK)
+      return std::string(buffer, length);
+    return std::format("{:.5f}", value);
+  };
+  const std::unique_ptr<char, decltype(&g_free)> label(g_strdup_printf(tr("Coordinates: %s, %s"),
+      coordinate(widget_->latitude).c_str(), coordinate(widget_->longitude).c_str()), g_free);
+  (void)plainroot_ui_widget_set_text_v1(location_status_, label.get(), std::char_traits<char>::length(label.get()));
+}
+
+void SettingsDialog::location_changed() {
+  if (search_timer_) g_source_remove(std::exchange(search_timer_, 0));
+  geocoding_.cancel();
+  places_.clear();
+  for (auto* row : suggestions_) (void)plainroot_ui_widget_set_visible_v1(row, 0);
+  (void)plainroot_ui_form_field_set_error_v1(fields_[0].group, "", 0);
+  const auto query = text(fields_[0].input);
+  if (query == selected_label_) {
+    show_coordinates();
+    return;
+  }
+  const bool searchable = g_utf8_strlen(query.empty() ? "" : query.data(), query.size()) >= 2;
+  const std::string_view status = searchable ? tr("Searching…") : tr("Enter at least two characters.");
+  (void)plainroot_ui_widget_set_text_v1(location_status_, status.data(), status.size());
+  if (!searchable) return;
+  search_timer_ = g_timeout_add(250, [](void* data) {
+    auto& dialog = *static_cast<SettingsDialog*>(data);
+    dialog.search_timer_ = 0;
+    dialog.geocoding_.search(text(dialog.fields_[0].input), [&dialog](Geocoding::Results results) {
+      dialog.show_places(std::move(results));
+    });
+    return G_SOURCE_REMOVE;
+  }, this);
+}
+
+void SettingsDialog::show_places(Geocoding::Results results) {
+  const std::string_view status = !results ? tr("Location search unavailable.") :
+      results->empty() ? tr("No matching locations.") : "";
+  (void)plainroot_ui_widget_set_text_v1(location_status_, status.data(), status.size());
+  if (results) places_ = std::move(*results);
+  for (size_t i = 0; i < places_.size(); ++i) {
+    auto* row = suggestions_[i];
+    const auto& label = places_[i].suggestion;
+    (void)plainroot_ui_widget_set_text_v1(row, label.data(), label.size());
+    (void)plainroot_ui_widget_set_visible_v1(row, 1);
+  }
+  plainroot_toolkit_window_request_redraw(window_);
+}
+
+void SettingsDialog::select_place(const WeatherPlace& place) {
+  selected_label_ = widget_->location = place.label;
+  widget_->location_id = place.id;
+  widget_->latitude = place.latitude;
+  widget_->longitude = place.longitude;
+  (void)plainroot_ui_widget_set_text_v1(fields_[0].input, selected_label_.data(), selected_label_.size());
+  (void)plainroot_ui_widget_accessibility_perform_action_v1(fields_[0].input, PLAINROOT_UI_ACCESSIBILITY_ACTION_FOCUS);
+  location_changed();
 }
 
 bool SettingsDialog::add_visualizer_fields(plainroot_ui_widget* form, const VisualizerOptions& options) {
@@ -410,21 +503,8 @@ bool SettingsDialog::read(Widget& widget) {
       return true;
     }
     case Kind::weather: {
-      const auto name = text(fields_[0].input);
-      const auto latitude = number<double>(text(fields_[1].input));
-      const auto longitude = number<double>(text(fields_[2].input));
-      const bool has_name = validate(0, name.find_first_not_of(" \t\r\n") == std::string_view::npos
-          ? tr("Enter a location name.") : nullptr);
-      const bool has_latitude = validate(1, latitude && std::abs(*latitude) <= 90
-          ? nullptr : tr("Enter a latitude from −90 to 90."));
-      const bool has_longitude = validate(2, longitude && std::abs(*longitude) <= 180
-          ? nullptr : tr("Enter a longitude from −180 to 180."));
-      if (!has_name) return focus_invalid(0);
-      if (!has_latitude) return focus_invalid(1);
-      if (!has_longitude) return focus_invalid(2);
-      widget.location = name;
-      widget.latitude = *latitude;
-      widget.longitude = *longitude;
+      if (!validate(0, text(fields_[0].input) == selected_label_ ? nullptr :
+          tr("Select a location from the search results."))) return focus_invalid(0);
       return true;
     }
     case Kind::visualizer: {
@@ -488,6 +568,11 @@ void SettingsDialog::dismiss() {
 }
 
 void SettingsDialog::reset() {
+  if (search_timer_) g_source_remove(std::exchange(search_timer_, 0));
+  geocoding_.cancel();
+  places_.clear();
+  suggestions_ = {};
+  location_status_ = nullptr;
   if (discovery_) *std::exchange(discovery_, nullptr) = nullptr;
   if (source_menu_)
     (void)plainroot_ui_widget_destroy_subtree_v1(std::exchange(source_menu_, nullptr));

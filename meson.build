@@ -73,7 +73,7 @@ desktop_dep = declare_dependency(
 desktop_host = executable(
   'plainroot-pluginsd',
   ['src/desktop/main.cpp', 'src/desktop/widget.cpp', 'src/desktop/weather.cpp',
-   'src/desktop/weather_service.cpp',
+   'src/desktop/geocoding.cpp', 'src/desktop/weather_service.cpp',
    'src/desktop/editor.cpp', 'src/desktop/settings_dialog.cpp', 'src/desktop/edit_session.cpp',
    'src/desktop/hyprland_edit_workspace.cpp', 'src/desktop/daemon_control.cpp'],
   dependencies: [desktop_dep, i18n_dep, toolkit_dep, toolkit_lua_dep, toolkit_canvas_dep, net_dep,
@@ -94,9 +94,10 @@ test('Desktop widget placement and legacy migration', placement_tests,
 
 weather_service_tests = executable(
   'plainroot-widget-weather-service-tests',
-  ['tests/weather_service_test.cpp', 'src/desktop/weather.cpp', 'src/desktop/weather_service.cpp'],
+  ['tests/weather_service_test.cpp', 'src/desktop/geocoding.cpp', 'src/desktop/weather.cpp',
+   'src/desktop/weather_service.cpp'],
   include_directories: include_directories('src'),
-  dependencies: [desktop_dep, i18n_dep, net_dep, sqlite_dep, threads_dep],
+  dependencies: [desktop_dep, i18n_dep, glib_dep, net_dep, sqlite_dep, threads_dep],
   build_by_default: get_option('build_tests'),
 )
 test('Weather forecast sharing, cancellation, and cache limits', find_program('python3'),

@@ -75,6 +75,7 @@ int main(int argc, char** argv) {
             "saving unchanged settings does not rewrite the layout");
     auto forecast = find_widget(preset, "weather");
     forecast.location = "Test location";
+    forecast.location_id = 2147714;
     forecast.latitude = -33.8688;
     forecast.longitude = 151.2093;
     require(save_settings(configured, configured, settings_revision, forecast), "save weather settings");
@@ -88,7 +89,14 @@ int main(int argc, char** argv) {
             "new clock format preserves placement");
     const auto saved_forecast = find_widget(settings, "weather");
     require(saved_forecast.location == forecast.location && saved_forecast.latitude == forecast.latitude &&
-            saved_forecast.longitude == forecast.longitude, "weather location round-trips");
+            saved_forecast.longitude == forecast.longitude && saved_forecast.location_id == forecast.location_id,
+            "weather place ID and coordinates round-trip together");
+    forecast.location_id = 0;
+    require(save_settings(configured, configured, settings_revision, forecast), "save a legacy weather location");
+    const auto legacy_weather = find_widget(load_config(configured), "weather");
+    require(legacy_weather.location_id == 0 && legacy_weather.location == forecast.location &&
+            legacy_weather.latitude == forecast.latitude && legacy_weather.longitude == forecast.longitude,
+            "weather layouts without place IDs retain their name and coordinates");
     const auto& styled = find_widget(settings, "visualizer").visualizer;
     require(styled.bar_count == 32 && styled.view == bars.visualizer.view && styled.source == bars.visualizer.source &&
             styled.gain == 0.0 && styled.stroke_width == 3.5 && styled.opacity_percent == 0 &&

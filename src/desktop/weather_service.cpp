@@ -243,7 +243,7 @@ Clock::time_point WeatherService::next_deadline() const {
 }
 
 void run_weather(const Widget& widget, std::stop_token stop,
-                 const std::function<void(Bindings)>& publish) {
+                 const std::function<void(ForecastSnapshot)>& publish) {
   const auto close_fd = [](int* fd) { if (*fd >= 0) close(*fd); };
   int stop_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
   const std::unique_ptr<int, decltype(close_fd)> owner(&stop_fd, close_fd);
@@ -256,7 +256,7 @@ void run_weather(const Widget& widget, std::stop_token stop,
   while (!stop.stop_requested()) {
     service.update(subscriptions);
     if (const auto next = service.forecast(url); next && next != previous) {
-      publish(evaluate_service(widget.service_script, weather_input(widget, *next)));
+      publish(*next);
       previous = next;
     }
     const auto due = service.next_deadline();

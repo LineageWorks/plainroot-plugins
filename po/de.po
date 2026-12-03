@@ -144,29 +144,33 @@ msgstr "12 Stunden"
 msgid "24-hour"
 msgstr "24 Stunden"
 
-msgid "Location name"
-msgstr "Ortsname"
+msgid "Location"
+msgstr "Ort"
 
-msgid "Latitude"
-msgstr "Breitengrad"
+#, c-format
+msgid "Coordinates: %s, %s"
+msgstr "Koordinaten: %s, %s"
 
-msgid "Longitude"
-msgstr "Längengrad"
+msgid "Searching…"
+msgstr "Suche läuft…"
+
+msgid "Enter at least two characters."
+msgstr "Mindestens zwei Zeichen eingeben."
+
+msgid "Location search unavailable."
+msgstr "Ortssuche nicht verfügbar."
+
+msgid "No matching locations."
+msgstr "Keine passenden Orte gefunden."
+
+msgid "Select a location from the search results."
+msgstr "Einen Ort aus den Suchergebnissen auswählen."
 
 msgid "Cancel"
 msgstr "Abbrechen"
 
 msgid "Save"
 msgstr "Speichern"
-
-msgid "Enter a location name."
-msgstr "Gib einen Ortsnamen ein."
-
-msgid "Enter a latitude from −90 to 90."
-msgstr "Gib einen Breitengrad zwischen −90 und 90 ein."
-
-msgid "Enter a longitude from −180 to 180."
-msgstr "Gib einen Längengrad zwischen −180 und 180 ein."
 
 msgid "Enter a whole number from 1 to 1024."
 msgstr "Gib eine ganze Zahl zwischen 1 und 1024 ein."

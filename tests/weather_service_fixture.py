@@ -11,6 +11,7 @@ import sys
 from tempfile import TemporaryDirectory
 from threading import Lock, Thread
 import time
+from urllib.parse import parse_qs, urlsplit
 
 
 def forecast(temperature):
@@ -39,7 +40,28 @@ def main():
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
-                body = forecast(21).encode()
+                url = urlsplit(self.path)
+                params = parse_qs(url.query)
+                if url.path in ("/search", "/get"):
+                    assert params["language"] == ["de"]
+                    munich = dict(id=10, name="München", admin1="Bayern", country="Deutschland",
+                                  latitude=48.14, longitude=11.58)
+                    other = dict(munich, id=20, latitude=51, longitude=13)
+                    if url.path == "/get":
+                        assert params["id"] == ["10"]
+                        payload = munich
+                    else:
+                        assert params["count"] == ["5"]
+                        query = params["name"][0]
+                        if query == "failure":
+                            self.send_error(503)
+                            return
+                        options = {"München &": [munich, dict(munich, latitude=95), other],
+                                   "Munich": [other, munich], "obsolete": []}
+                        payload = {} if query == "empty" else {"results": options[query]}
+                    body = json.dumps(payload).encode()
+                else:
+                    body = forecast(21).encode()
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -67,7 +89,8 @@ def main():
             finally:
                 server.shutdown()
                 listener.join()
-            assert calls == {"/shared": 1, "/stale": 1, "/pending": 1}, calls
+            forecast_calls = {path: count for path, count in calls.items() if "?" not in path}
+            assert forecast_calls == {"/shared": 1, "/stale": 1, "/pending": 1}, calls
             with sqlite3.connect(database) as db:
                 assert db.execute("SELECT count(*) FROM forecast").fetchone()[0] == 64
 

@@ -30,6 +30,6 @@ class WeatherService {
 };
 
 void run_weather(const Widget& widget, std::stop_token stop,
-                 const std::function<void(Bindings)>& publish);
+                 const std::function<void(ForecastSnapshot)>& publish);
 
 }

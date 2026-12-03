@@ -1,4 +1,8 @@
 #include "desktop/weather_service.hpp"
+#include "desktop/geocoding.hpp"
+
+#include <glib.h>
+#include <plainroot/i18n/i18n.h>
 
 #include <chrono>
 #include <cstdio>
@@ -29,11 +33,62 @@ void until(WeatherService& service, const WeatherService::Locations& locations,
   } while (WeatherService::Clock::now() < deadline);
   require(false, message);
 }
+
+void test_geocoding(const std::string& base) {
+  using namespace plainroot::plugins::desktop;
+  const plainroot_i18n_options_v1 locale{sizeof(locale), "C", "de-DE"};
+  require(plainroot_i18n_initialize_v1(&locale, nullptr, 0) == PLAINROOT_I18N_RESULT_OK,
+          "initialize the geocoding language");
+  Geocoding lookup(base + "/");
+  const auto dispatch_until = [](bool& done) {
+    const auto deadline = WeatherService::Clock::now() + 3s;
+    while (!done && WeatherService::Clock::now() < deadline) {
+      g_main_context_iteration(nullptr, false);
+      std::this_thread::sleep_for(5ms);
+    }
+    require(done, "geocoding completion timed out");
+  };
+  lookup.search("obsolete", [](auto) { require(false, "cancelled query replaced current matches"); });
+  bool done = false;
+  lookup.search("München &", [&](Geocoding::Results places) {
+    require(places && places->size() == 2 && places->front().id == 10 &&
+            places->back().id == 20 && places->front().label == "München, Deutschland" &&
+            places->front().suggestion == "München, Bayern, Deutschland",
+            "expected valid localized matches in provider order");
+    done = true;
+  });
+  dispatch_until(done);
+  Widget widget{};
+  widget.location = "Munich";
+  widget.latitude = 48.14;
+  widget.longitude = 11.58;
+  for (int id : {10, 0}) {
+    widget.location_id = id;
+    done = false;
+    lookup.resolve(widget, [&](const WeatherPlace& place) {
+      require(place.id == 10 && place.label == "München, Deutschland",
+              "saved ID or legacy coordinates must identify the same city");
+      done = true;
+    });
+    dispatch_until(done);
+  }
+  for (const auto query : {"empty", "failure"}) {
+    done = false;
+    lookup.search(query, [&](Geocoding::Results places) {
+      require(std::string_view(query) == "empty" ? places && places->empty() : !places,
+              "distinguish no matches from a network failure");
+      done = true;
+    });
+    dispatch_until(done);
+  }
+}
+
 }
 
 int main(int argc, char** argv) {
   require(argc == 3, "expected a weather fixture URL and marker directory");
   const std::string address(argv[1]);
+  test_geocoding(address);
   const std::filesystem::path markers(argv[2]);
   const auto shared = address + "/shared";
   const auto stale = address + "/stale";

@@ -52,6 +52,8 @@ struct ClockAppearance {
   bool operator==(const ClockAppearance&) const = default;
 };
 
+inline constexpr std::size_t max_location_bytes = 512;
+
 struct Widget {
   Kind kind;
   std::string id;
@@ -61,6 +63,7 @@ struct Widget {
   std::string time_format;
   std::optional<ClockAppearance> clock_appearance;
   std::string location;
+  int location_id{};
   double latitude{}, longitude{};
   VisualizerOptions visualizer;
   std::filesystem::path service_script, widget_script;
