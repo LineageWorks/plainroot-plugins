@@ -201,7 +201,7 @@ std::string read_layout(const fs::path& path) {
 
 constexpr size_t max_widgets = 16;
 
-bool valid_visualizer_accent(std::string_view value) {
+bool valid_rgb_color(std::string_view value) {
   return value.size() == 7 && value.front() == '#' &&
       value.find_first_not_of("0123456789abcdefABCDEF", 1) == std::string_view::npos;
 }
@@ -219,6 +219,23 @@ static void read_settings(Widget& widget, const json_t* settings) {
       widget.time_format = field(settings, "time_format");
       if (widget.time_format != "24h" && widget.time_format != "12h")
         throw std::runtime_error("time_format must be 24h or 12h");
+      if (widget.clock_appearance) {
+        ClockAppearance appearance;
+        if (json_object_get(settings, "clock_style")) {
+          const auto style = field(settings, "clock_style");
+          if (style != "digital" && style != "analog")
+            throw std::runtime_error("clock_style must be digital or analog");
+          appearance.analog = style == "analog";
+        }
+        if (json_object_get(settings, "background_color")) {
+          appearance.background_color = field(settings, "background_color");
+          if (!valid_rgb_color(appearance.background_color))
+            throw std::runtime_error("background_color must be a #RRGGBB color");
+        }
+        if (json_object_get(settings, "background_opacity_percent"))
+          appearance.background_opacity_percent = integer(settings, "background_opacity_percent", 0, 100);
+        widget.clock_appearance = std::move(appearance);
+      }
       break;
     case Kind::weather:
       widget.location = field(settings, "location");
@@ -248,7 +265,7 @@ static void read_settings(Widget& widget, const json_t* settings) {
         options.opacity_percent = integer(settings, "opacity_percent", 0, 100);
       if (json_object_get(settings, "accent_color")) {
         options.accent_color = field(settings, "accent_color");
-        if (!valid_visualizer_accent(options.accent_color))
+        if (!valid_rgb_color(options.accent_color))
           throw std::runtime_error("accent_color must be a #RRGGBB color");
       }
       widget.visualizer = std::move(options);
@@ -275,6 +292,7 @@ static std::vector<Widget> parse_widgets(json_t* root) {
       throw std::runtime_error("unknown built-in widget: " + plugin + "/" + view);
     Widget widget{};
     widget.kind = external ? Kind::clock : package->kind;
+    if (!external && widget.kind == Kind::clock) widget.clock_appearance.emplace();
     widget.id = field(entry, "id");
     if (widget.id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") != std::string::npos ||
         !ids.insert(widget.id).second)
@@ -469,9 +487,22 @@ bool save_settings(const fs::path& source, const fs::path& destination,
     auto* settings = json_object_get(entry, "settings");
     const Json previous(json_deep_copy(settings), json_decref);
     Json values(nullptr, json_decref);
+    const auto set = [&](const char* key, json_t* value) {
+      if (json_object_set_new(values.get(), key, value) != 0)
+        throw std::runtime_error("unable to write widget settings");
+    };
     switch (widget.kind) {
       case Kind::clock:
         values.reset(json_pack("{s:s}", "time_format", widget.time_format.c_str()));
+        if (values && widget.clock_appearance) {
+          const auto& clock = *widget.clock_appearance;
+          for (const char* key : {"clock_style", "background_color", "background_opacity_percent"})
+            json_object_del(settings, key);
+          if (clock.analog) set("clock_style", json_string("analog"));
+          if (!clock.background_color.empty()) set("background_color", json_string(clock.background_color.c_str()));
+          if (clock.background_opacity_percent != 100)
+            set("background_opacity_percent", json_integer(clock.background_opacity_percent));
+        }
         break;
       case Kind::weather:
         values.reset(json_pack("{s:s%,s:f,s:f}", "location", widget.location.data(),
@@ -484,10 +515,6 @@ bool save_settings(const fs::path& source, const fs::path& destination,
         if (!values) break;
         for (const char* key : {"view", "source", "gain", "accent_color", "stroke_width", "opacity_percent"})
           json_object_del(settings, key);
-        const auto set = [&](const char* key, json_t* value) {
-          if (json_object_set_new(values.get(), key, value) != 0)
-            throw std::runtime_error("unable to write visualizer settings");
-        };
         if (visualizer.view != VisualizerView::bars)
           set("view", json_string(visualizer_views.at(static_cast<size_t>(visualizer.view)).data()));
         if (visualizer.source) {

@@ -128,8 +128,8 @@ bool SettingsDialog::build(const Widget& widget) {
     return false;
 
   auto* parent = root_;
-  if (widget.kind != Kind::clock) {
-    const float height = widget.kind == Kind::visualizer ? 364 : 276;
+  if (widget.kind != Kind::clock || widget.clock_appearance) {
+    const float height = widget.kind == Kind::weather ? 276 : 364;
     parent = plainroot_ui_vertical_scroll_area_create_v1(context_, 0, height, 1);
     if (!add(root_, parent)) return false;
   }
@@ -353,7 +353,27 @@ bool SettingsDialog::add_clock_format(plainroot_ui_widget* form, const Widget& w
     return false;
   fields_[0] = {group, options};
   initial_focus_ = is_twelve ? twelve_option : twenty_four_option;
-  return true;
+  if (!widget.clock_appearance) return true;
+
+  const auto& clock = *widget.clock_appearance;
+  const std::string_view style = tr("Clock face");
+  auto* style_group = plainroot_ui_form_field_create_v1(context_, style.data(), style.size(), nullptr, 0, 4, 0);
+  if (!add(form, style_group)) return false;
+  auto* faces = plainroot_ui_button_group_create_v1(context_, 0, nullptr, nullptr);
+  if (!add(style_group, faces) ||
+      plainroot_ui_widget_set_accessible_name_v1(faces, style.data(), style.size()) != PLAINROOT_UI_RESULT_OK)
+    return false;
+  const std::array<std::string_view, 2> labels{tr("Digital"), tr("Analog")};
+  for (size_t i = 0; i < labels.size(); ++i) {
+    if (!add(faces, plainroot_ui_button_group_option_create_v1(
+            context_, labels[i].data(), labels[i].size(), static_cast<int32_t>(i), 1))) return false;
+  }
+  fields_[1] = {style_group, faces};
+  return plainroot_ui_button_group_set_value_v1(faces, clock.analog ? 1 : 0) == PLAINROOT_UI_RESULT_OK &&
+      add_field(form, 2, tr("Background color"), clock.background_color, 7, true,
+                tr("#RRGGBB or blank for theme color.")) &&
+      add_field(form, 3, tr("Background opacity (%)"), std::to_string(clock.background_opacity_percent), 3, true,
+                tr("Enter a whole number from 0 to 100."));
 }
 
 bool SettingsDialog::read(Widget& widget) {
@@ -376,6 +396,17 @@ bool SettingsDialog::read(Widget& widget) {
       if (plainroot_ui_button_group_get_value_v1(fields_[0].input, &value, &selected) !=
           PLAINROOT_UI_RESULT_OK || !selected) return false;
       widget.time_format = value == 12 ? "12h" : "24h";
+      if (widget.clock_appearance) {
+        if (plainroot_ui_button_group_get_value_v1(fields_[1].input, &value, &selected) !=
+            PLAINROOT_UI_RESULT_OK || !selected) return false;
+        const auto color = text(fields_[2].input);
+        if (!validate(2, color.empty() || valid_rgb_color(color)
+            ? nullptr : tr("Enter a color in #RRGGBB format."))) return focus_invalid(2);
+        const auto opacity = number<int>(text(fields_[3].input));
+        if (!validate(3, opacity && *opacity >= 0 && *opacity <= 100
+            ? nullptr : tr("Enter a whole number from 0 to 100."))) return focus_invalid(3);
+        widget.clock_appearance = ClockAppearance{value == 1, std::string(color), *opacity};
+      }
       return true;
     }
     case Kind::weather: {
@@ -412,7 +443,7 @@ bool SettingsDialog::read(Widget& widget) {
       if (!validate(gain_field, gain_text.empty() || (gain && *gain >= 0 && *gain <= 10)
           ? nullptr : tr("Enter a gain from 0 to 10."))) return focus_invalid(gain_field);
       const auto accent = text(fields_[accent_field].input);
-      if (!validate(accent_field, accent.empty() || valid_visualizer_accent(accent)
+      if (!validate(accent_field, accent.empty() || valid_rgb_color(accent)
           ? nullptr : tr("Enter a color in #RRGGBB format."))) return focus_invalid(accent_field);
       if (uses_stroke(options.view)) {
         const auto width_text = text(fields_[stroke_field].input);

@@ -34,7 +34,7 @@ struct VisualizerOptions {
   int opacity_percent = 100;
 };
 
-bool valid_visualizer_accent(std::string_view value);
+bool valid_rgb_color(std::string_view value);
 
 struct Bounds {
   int x{}, y{}, width{}, height{};
@@ -45,6 +45,13 @@ struct BoundsPercent {
   double x{}, y{}, width{}, height{};
 };
 
+struct ClockAppearance {
+  bool analog = false;
+  std::string background_color;
+  int background_opacity_percent = 100;
+  bool operator==(const ClockAppearance&) const = default;
+};
+
 struct Widget {
   Kind kind;
   std::string id;
@@ -52,6 +59,7 @@ struct Widget {
   Bounds legacy_bounds;
   std::optional<BoundsPercent> bounds_percent;
   std::string time_format;
+  std::optional<ClockAppearance> clock_appearance;
   std::string location;
   double latitude{}, longitude{};
   VisualizerOptions visualizer;

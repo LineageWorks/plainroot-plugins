@@ -32,6 +32,7 @@ config_dep = dependency('plainroot-config', version: '>= 0.2.0')
 i18n_dep = dependency('plainroot-i18n', version: '>= 0.1.0')
 toolkit_dep = dependency('plainroot-toolkit', version: '>= 0.22.12')
 toolkit_lua_dep = dependency('plainroot-toolkit-lua')
+toolkit_canvas_dep = dependency('plainroot-toolkit-lua-canvas')
 net_dep = dependency('plainroot-net')
 lua_dep = dependency('lua54', 'lua', version: ['>= 5.4', '< 5.5'])
 json_dep = dependency('jansson')
@@ -75,7 +76,7 @@ desktop_host = executable(
    'src/desktop/weather_service.cpp',
    'src/desktop/editor.cpp', 'src/desktop/settings_dialog.cpp', 'src/desktop/edit_session.cpp',
    'src/desktop/hyprland_edit_workspace.cpp', 'src/desktop/daemon_control.cpp'],
-  dependencies: [desktop_dep, i18n_dep, toolkit_dep, toolkit_lua_dep, net_dep,
+  dependencies: [desktop_dep, i18n_dep, toolkit_dep, toolkit_lua_dep, toolkit_canvas_dep, net_dep,
                  canvas_lua_dep, ui_dep, glib_dep, gio_dep, sqlite_dep, threads_dep,
                  render_dep, wayland_adapter_dep, systemd_dep, audio_dep],
   install: true,

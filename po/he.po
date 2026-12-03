@@ -5,9 +5,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Clock"
-msgstr "שעון"
-
 msgid "Weather data by Open-Meteo"
 msgstr "נתוני מזג אוויר מ־Open-Meteo"
 
@@ -254,3 +251,21 @@ msgstr "אטימות (%)"
 
 msgid "Enter a whole number from 0 to 100."
 msgstr "יש להזין מספר שלם מ־0 עד 100."
+
+msgid "Clock face"
+msgstr "תצוגת השעון"
+
+msgid "Digital"
+msgstr "דיגיטלי"
+
+msgid "Analog"
+msgstr "אנלוגי"
+
+msgid "Background color"
+msgstr "צבע הרקע"
+
+msgid "#RRGGBB or blank for theme color."
+msgstr "#RRGGBB או שדה ריק לשימוש בצבע ערכת הנושא."
+
+msgid "Background opacity (%)"
+msgstr "אטימות הרקע (%)"

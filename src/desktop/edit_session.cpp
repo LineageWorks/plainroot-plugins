@@ -182,6 +182,7 @@ void EditSession::configure(const Widget& settings) {
     throw std::runtime_error("unknown widget instance: " + settings.id);
   auto updated = *widget;
   updated.time_format = settings.time_format;
+  updated.clock_appearance = settings.clock_appearance;
   updated.location = settings.location;
   updated.latitude = settings.latitude;
   updated.longitude = settings.longitude;

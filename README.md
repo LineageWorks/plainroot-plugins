@@ -102,7 +102,10 @@ Shift+arrow resizes. Click a widget's remove icon or select it and press Delete
 to save its removal from the desktop. The widget remains available in the
 panel picker. Removing the last widget exits edit mode. Escape cancels an
 active drag or exits edit mode. Use the settings icon or select a widget and
-press F2 to open its configuration. Clock offers 12- and 24-hour display.
+press F2 to open its configuration. Clock offers a digital DSEG7 Classic face and an analog dial with hour and minute hands.
+Select a background color or leave the field blank to follow the theme. Background
+opacity ranges from 0% to 100%. Each clock saves its own settings. The digital
+face supports 12- and 24-hour time.
 Weather uses a location name and decimal latitude and longitude. Sound
 visualizer offers Bars, Wave, Wave Line, and Spectrum Waves. Bars supports
 1 to 1024 bars and Spectrum Waves uses 2 to 256 frequency bins. Both views
@@ -113,6 +116,12 @@ for the desktop widget. Opacity ranges from 0% (transparent) to 100% (full
 theme opacity). Wave Line and Spectrum Waves also offer a stroke width of
 1 to 32 logical pixels. Leave it blank to size the line to the widget. Save updates the changed widget and preserves its
 placement. Cancel leaves its settings as they were.
+
+Clock layout settings accept `clock_style` (`digital` or `analog`),
+`background_color` (`#RRGGBB`), and `background_opacity_percent` (0–100).
+Existing layouts default to digital with the theme background at full opacity.
+The clock package includes DSEG7 Classic Regular v0.46 and its SIL Open Font
+License. [DSEG upstream](https://github.com/keshikan/DSEG/releases/tag/v0.46)
 
 The layout JSON stores the visualizer options in `settings`. A layout with
 only `"bar_count": 24` uses Bars and inherits the session source, gain, and

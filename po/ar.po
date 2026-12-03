@@ -5,9 +5,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Clock"
-msgstr "الساعة"
-
 msgid "Weather data by Open-Meteo"
 msgstr "بيانات الطقس من Open-Meteo"
 
@@ -254,3 +251,21 @@ msgstr "العتامة (٪)"
 
 msgid "Enter a whole number from 0 to 100."
 msgstr "أدخل عددًا صحيحًا من 0 إلى 100."
+
+msgid "Clock face"
+msgstr "وجه الساعة"
+
+msgid "Digital"
+msgstr "رقمية"
+
+msgid "Analog"
+msgstr "بعقارب"
+
+msgid "Background color"
+msgstr "لون الخلفية"
+
+msgid "#RRGGBB or blank for theme color."
+msgstr "#RRGGBB أو اتركه فارغًا لاستخدام لون السمة."
+
+msgid "Background opacity (%)"
+msgstr "عتامة الخلفية (٪)"

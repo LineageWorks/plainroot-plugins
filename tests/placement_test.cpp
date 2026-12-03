@@ -66,7 +66,9 @@ int main(int argc, char** argv) {
     auto settings_revision = original;
     const auto configured = temporary.path / "settings/desktop.json";
     auto clock_settings = clock;
+    require(clock_settings.clock_appearance == ClockAppearance{}, "legacy clock defaults to digital and theme background");
     clock_settings.time_format = "12h";
+    clock_settings.clock_appearance = ClockAppearance{true, "#4571BA", 0};
     require(save_settings(argv[1], configured, settings_revision, clock_settings),
             "editing the preset creates the user's layout");
     require(!save_settings(configured, configured, settings_revision, clock_settings),
@@ -80,7 +82,8 @@ int main(int argc, char** argv) {
     bars.visualizer = {32, VisualizerView::spectrum_waves, VisualizerSource{2, "fixture.output"}, 0.0, "#AAbbCC", 3.5, 0};
     require(save_settings(configured, configured, settings_revision, bars), "save visualizer settings");
     const auto settings = load_config(configured);
-    require(find_widget(settings, "clock").time_format == "12h" &&
+    require(find_widget(settings, "clock").clock_appearance == clock_settings.clock_appearance &&
+            find_widget(settings, "clock").time_format == "12h" &&
             resolve_bounds(find_widget(settings, "clock"), 1366, 768) == laptop,
             "new clock format preserves placement");
     const auto saved_forecast = find_widget(settings, "weather");

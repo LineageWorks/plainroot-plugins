@@ -5,9 +5,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Clock"
-msgstr "Uhr"
-
 msgid "Weather data by Open-Meteo"
 msgstr "Wetterdaten von Open-Meteo"
 
@@ -254,3 +251,21 @@ msgstr "Deckkraft (%)"
 
 msgid "Enter a whole number from 0 to 100."
 msgstr "Geben Sie eine ganze Zahl von 0 bis 100 ein."
+
+msgid "Clock face"
+msgstr "Zifferblatt"
+
+msgid "Digital"
+msgstr "Digital"
+
+msgid "Analog"
+msgstr "Analog"
+
+msgid "Background color"
+msgstr "Hintergrundfarbe"
+
+msgid "#RRGGBB or blank for theme color."
+msgstr "#RRGGBB oder leer für die Designfarbe."
+
+msgid "Background opacity (%)"
+msgstr "Hintergrunddeckkraft (%)"

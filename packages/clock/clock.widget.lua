@@ -1,14 +1,9 @@
 return {
   api_version = 1,
   root = {
-    type = "padding", padding = 16,
+    type = "alignment", horizontal = "center", vertical = "center", flex = 1,
     children = {{
-      type = "column", spacing = 4,
-      children = {
-        { type = "label", text = { message = "Clock", context = "Desktop widget" },
-          typography = "title_small" },
-        { type = "label", text = "", binding = "time", typography = "headline_large" },
-      },
+      type = "label", text = "", binding = "time", typography = "headline_large",
     }},
   },
 }
