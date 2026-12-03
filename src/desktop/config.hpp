@@ -54,6 +54,14 @@ struct ClockAppearance {
 
 inline constexpr std::size_t max_location_bytes = 512;
 
+inline constexpr std::array<std::string_view, 3> temperature_units{"locale", "celsius", "fahrenheit"};
+inline constexpr std::array<std::string_view, 4> wind_units{"locale", "km/h", "mph", "m/s"};
+inline constexpr std::array<std::string_view, 3> weather_time_formats{"locale", "12h", "24h"};
+
+struct WeatherUnits {
+  size_t temperature{}, wind{}, time{};
+};
+
 struct Widget {
   Kind kind;
   std::string id;
@@ -64,6 +72,7 @@ struct Widget {
   std::optional<ClockAppearance> clock_appearance;
   std::string location;
   int location_id{};
+  WeatherUnits weather_units;
   double latitude{}, longitude{};
   VisualizerOptions visualizer;
   std::filesystem::path service_script, widget_script;

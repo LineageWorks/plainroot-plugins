@@ -28,11 +28,13 @@ glib_dep = dependency('glib-2.0')
 gio_dep = dependency('gio-2.0')
 core_dep = dependency('plainroot-core', version: '>= 0.3.0')
 ui_dep = dependency('plainroot-ui', version: '>= 0.28.0')
-config_dep = dependency('plainroot-config', version: '>= 0.2.0')
+config_dep = dependency('plainroot-config', version: '>= 0.2.1')
 i18n_dep = dependency('plainroot-i18n', version: '>= 0.1.0')
 toolkit_dep = dependency('plainroot-toolkit', version: '>= 0.22.12')
 toolkit_lua_dep = dependency('plainroot-toolkit-lua')
 toolkit_canvas_dep = dependency('plainroot-toolkit-lua-canvas')
+image_dep = dependency('plainroot-image')
+icu_deps = [dependency('icu-i18n'), dependency('icu-uc')]
 net_dep = dependency('plainroot-net')
 lua_dep = dependency('lua54', 'lua', version: ['>= 5.4', '< 5.5'])
 json_dep = dependency('jansson')
@@ -72,12 +74,13 @@ desktop_dep = declare_dependency(
 
 desktop_host = executable(
   'plainroot-pluginsd',
-  ['src/desktop/main.cpp', 'src/desktop/widget.cpp', 'src/desktop/weather.cpp',
+  ['src/desktop/main.cpp', 'src/desktop/widget.cpp', 'src/desktop/weather_art.cpp', 'src/desktop/weather.cpp',
    'src/desktop/geocoding.cpp', 'src/desktop/weather_service.cpp',
    'src/desktop/editor.cpp', 'src/desktop/settings_dialog.cpp', 'src/desktop/edit_session.cpp',
    'src/desktop/hyprland_edit_workspace.cpp', 'src/desktop/daemon_control.cpp'],
+  link_with: plugins_client,
   dependencies: [desktop_dep, i18n_dep, toolkit_dep, toolkit_lua_dep, toolkit_canvas_dep, net_dep,
-                 canvas_lua_dep, ui_dep, glib_dep, gio_dep, sqlite_dep, threads_dep,
+                 canvas_lua_dep, ui_dep, image_dep, icu_deps, glib_dep, gio_dep, sqlite_dep, threads_dep,
                  render_dep, wayland_adapter_dep, systemd_dep, audio_dep],
   install: true,
 )
@@ -97,13 +100,21 @@ weather_service_tests = executable(
   ['tests/weather_service_test.cpp', 'src/desktop/geocoding.cpp', 'src/desktop/weather.cpp',
    'src/desktop/weather_service.cpp'],
   include_directories: include_directories('src'),
-  dependencies: [desktop_dep, i18n_dep, glib_dep, net_dep, sqlite_dep, threads_dep],
+  dependencies: [desktop_dep, i18n_dep, icu_deps, glib_dep, net_dep, sqlite_dep, threads_dep],
   build_by_default: get_option('build_tests'),
 )
 test('Weather forecast sharing, cancellation, and cache limits', find_program('python3'),
      args: [files('tests/weather_service_fixture.py'), weather_service_tests])
 
 install_subdir('packages', install_dir: plugin_data_dir)
+install_data('config/org.plainroot.Weather.desktop', install_dir: get_option('datadir') / 'applications')
+hicolor = get_option('datadir') / 'icons/hicolor/scalable'
+install_data('packages/weather/icons/plainroot-weather.svg', 'icons/plainroot-weather-symbolic.svg', install_dir: hicolor / 'apps')
+foreach condition : ['clear', 'clear-night', 'few-clouds', 'few-clouds-night', 'fog', 'overcast',
+                     'showers', 'showers-scattered', 'sleet', 'snow', 'storm', 'windy']
+  filename = 'weather-' + condition + '.svg'
+  install_data('packages/weather/icons' / filename, rename: 'plainroot-' + filename, install_dir: hicolor / 'status')
+endforeach
 install_data('config/desktop.json', 'LICENSE-Material-Icons-Apache-2.0', install_dir: plugin_data_dir)
 subdir('po')
 

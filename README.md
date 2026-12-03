@@ -11,7 +11,7 @@ workers.
 | Widget | Position (x, y) | Size (width × height) | Settings |
 | --- | --- | --- | --- |
 | Clock | 1.76%, 3.125% | 14.93% × 13.02% | Local time in 24-hour format |
-| Weather | 1.76%, 18.23% | 21.67% × 36.46% | Current conditions and a two-day forecast for Nazareth, Israel |
+| Weather | 1.76%, 18.23% | 23.43% × 31.25% | Current conditions and a two-day forecast for Nazareth, Israel |
 | Sound Visualizer | 1.76%, 57.81% | 25.04% × 13.54% | 24 bars from the selected PipeWire source, or the default output monitor |
 
 Position and size percentages are relative to the selected output's logical
@@ -112,6 +112,26 @@ Location, then choose a match and save. Matches come from Open-Meteo’s
 The selected coordinates appear below the field and drive forecast updates.
 The widget saves the place ID to look up its name in the desktop language and
 keeps the saved name for offline use. Existing layouts keep their coordinates.
+
+Weather adapts to the widget bounds. At 96×96 it shows the condition icon and
+temperature. Compact cards add the location and condition. A standard 320×240
+card adds today's and tomorrow's forecasts. A wide 480×200 card shows the next
+three hourly readings, and a 480×360 card also shows apparent temperature,
+humidity and wind. Tall cards stack the forecast. Larger cards show the last
+successful refresh in the selected city's time zone; cached readings are marked.
+Refreshes run every 15 minutes. Missing measurements display as an em dash.
+
+The **Add Weather Widget** desktop entry places a widget on the default output and opens edit mode.
+Weather settings offer temperature, wind speed and time format overrides.
+Their defaults follow the session locale. A location search sends the text
+entered to Open-Meteo. Weather uses the location selected in the dialog and
+does not access device positioning.
+
+The Plainroot Weather v1 SVG artwork is bundled with the widget. Meson also
+installs the app and symbolic icons as `plainroot-weather` and the condition
+icons under the `plainroot-weather-*` names in the hicolor theme. The static
+Canvas landscape scales to the card, follows the active surface theme, and
+changes with the reported conditions and local sunrise or sunset.
 
 Sound
 visualizer offers Bars, Wave, Wave Line, and Spectrum Waves. Bars supports

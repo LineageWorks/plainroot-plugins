@@ -8,6 +8,7 @@
 #include "widget.hpp"
 
 #include <plainroot/canvas_lua/canvas.h>
+#include <plainroot/plugins/client.h>
 #include <plainroot/wayland/wayland.h>
 #include <systemd/sd-bus.h>
 
@@ -64,6 +65,7 @@ struct SupervisorNotification {
 
 const char* usage() {
   return tr("Usage: plainroot-pluginsd --run [--headless] [--config FILE]\n"
+            "       plainroot-pluginsd --add-weather\n"
             "       plainroot-pluginsd --status | --stop\n"
             "       plainroot-pluginsd --check [--config FILE]");
 }
@@ -502,6 +504,12 @@ int invalid_usage() {
 int main(int argc, char** argv) {
   try {
     initialize_locale();
+    if (argc == 2 && std::string_view(argv[1]) == "--add-weather") {
+      if (plainroot_plugins_add_widget_v1(PLAINROOT_PLUGINS_WIDGET_WEATHER, "default") == PLAINROOT_PLUGINS_EDIT_OK)
+        return 0;
+      std::fprintf(stderr, "plainroot-pluginsd: %s\n", tr("Unable to start widget"));
+      return 1;
+    }
     std::optional<Mode> mode;
     bool headless = false;
     bool clock_worker = false;

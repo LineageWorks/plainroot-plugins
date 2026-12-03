@@ -197,7 +197,7 @@ bool SettingsDialog::add_field(plainroot_ui_widget* form, size_t index, std::str
 
 bool SettingsDialog::add_location_field(plainroot_ui_widget* form, const Widget& widget) {
   selected_label_ = widget.location;
-  if (!add_field(form, 0, tr("Location"), selected_label_, max_location_bytes, false, {},
+  if (!add_field(form, 0, tr("Location"), selected_label_, max_location_bytes, false, tr("Search Open-Meteo by city or postal code."),
       [](void* data, plainroot_ui_widget*) { static_cast<SettingsDialog*>(data)->location_changed(); }))
     return false;
   for (auto& row : suggestions_) {
@@ -215,7 +215,23 @@ bool SettingsDialog::add_location_field(plainroot_ui_widget* form, const Widget&
   location_status_ = plainroot_ui_label_create_v1(context_, "", 0, PLAINROOT_UI_COLOR_ON_SURFACE_VARIANT_V3, 0);
   if (!add(form, location_status_)) return false;
   show_coordinates();
-  return true;
+  const auto choice = [&](size_t index, std::string_view label, std::initializer_list<std::string_view> items,
+                          size_t selected) {
+    auto* group = plainroot_ui_form_field_create_v1(context_, label.data(), label.size(), nullptr, 0, 4, 0);
+    if (!add(form, group)) return false;
+    auto* input = plainroot_ui_dropdown_create_v1(context_, label.data(), label.size(), 0, nullptr, nullptr);
+    if (!add(group, input) || plainroot_ui_widget_set_accessible_name_v1(input, label.data(), label.size()) !=
+        PLAINROOT_UI_RESULT_OK) return false;
+    int value = 0;
+    for (const auto item : items)
+      if (!add(input, plainroot_ui_list_box_option_create_v1(context_, item.data(), item.size(), value++, 0))) return false;
+    fields_[index] = {group, input};
+    return plainroot_ui_dropdown_set_value_v1(input, selected) == PLAINROOT_UI_RESULT_OK;
+  };
+  const auto automatic = tr("Use locale default");
+  return choice(1, tr("Temperature unit"), {automatic, "°C", "°F"}, widget.weather_units.temperature) &&
+      choice(2, tr("Wind speed unit"), {automatic, tr("km/h"), tr("mph"), tr("m/s")}, widget.weather_units.wind) &&
+      choice(3, tr("Time format"), {automatic, tr("12-hour"), tr("24-hour")}, widget.weather_units.time);
 }
 
 void SettingsDialog::show_coordinates() {
@@ -505,6 +521,9 @@ bool SettingsDialog::read(Widget& widget) {
     case Kind::weather: {
       if (!validate(0, text(fields_[0].input) == selected_label_ ? nullptr :
           tr("Select a location from the search results."))) return focus_invalid(0);
+      const auto temp = selection(fields_[1].input), wind = selection(fields_[2].input), time = selection(fields_[3].input);
+      if (!temp || !wind || !time) return false;
+      widget.weather_units = {*temp, *wind, *time};
       return true;
     }
     case Kind::visualizer: {

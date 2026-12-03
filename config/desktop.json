@@ -14,7 +14,7 @@
       "plugin": "org.plainroot.weather",
       "widget": "forecast",
       "output": "default",
-      "bounds_percent": { "x": 1.76, "y": 18.23, "width": 21.67, "height": 36.46 },
+      "bounds_percent": { "x": 1.76, "y": 18.23, "width": 23.43, "height": 31.25 },
       "settings": {
         "location": "Nazareth, Israel",
         "location_id": 294098,

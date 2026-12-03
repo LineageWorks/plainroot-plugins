@@ -131,12 +131,20 @@ def main():
             open_gear(1)
             modal = sample_modal_pixel()
             enter_number("9", "9")
-            key("tab", "tab", "enter")
+            key("tab", "tab", "tab", "tab", "tab", "enter")
             assert settings(1) == preset["widgets"][1]["settings"]
             assert sample_modal_pixel() == modal, "an unmatched search closed the dialog"
             key("escape")
             wait_for(lambda: sample_modal_pixel() == desktop, "weather settings did not close")
             assert pid(weather) == old_weather
+            open_gear(1)
+            key("tab", "enter", "down", "down", "enter",
+                "tab", "enter", "down", "down", "down", "enter",
+                "tab", "enter", "down", "enter", "tab", "tab", "enter")
+            wait_for(lambda: settings(1) == {**preset["widgets"][1]["settings"],
+                     "temperature_unit": "fahrenheit", "wind_unit": "m/s", "time_format": "12h"},
+                     "Weather display units did not save")
+            wait_for_reload(weather, old_weather)
 
             visualizer_background = sample_modal_pixel()
             old_visualizer = pid(visualizer)

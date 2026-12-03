@@ -239,6 +239,12 @@ static void read_settings(Widget& widget, const json_t* settings) {
       }
       break;
     case Kind::weather:
+      if (json_object_get(settings, "temperature_unit"))
+        widget.weather_units.temperature = read_option(settings, "temperature_unit", temperature_units);
+      if (json_object_get(settings, "wind_unit"))
+        widget.weather_units.wind = read_option(settings, "wind_unit", wind_units);
+      if (json_object_get(settings, "time_format"))
+        widget.weather_units.time = read_option(settings, "time_format", weather_time_formats);
       widget.location = field(settings, "location", max_location_bytes);
       if (json_object_get(settings, "location_id"))
         widget.location_id = integer(settings, "location_id", 1, std::numeric_limits<int>::max());
@@ -352,7 +358,7 @@ const Widget& find_widget(const std::vector<Widget>& widgets, const std::string&
 Bounds minimum_bounds(const Widget& widget) {
   switch (widget.kind) {
     case Kind::clock: return {0, 0, 160, 96};
-    case Kind::weather: return {0, 0, 272, 248};
+    case Kind::weather: return {0, 0, 96, 96};
     case Kind::visualizer: return {0, 0, widget.visualizer.view == VisualizerView::bars
         ? std::min(widget.visualizer.bar_count * 5, 342) : 32, 32};
   }
@@ -511,6 +517,11 @@ bool save_settings(const fs::path& source, const fs::path& destination,
         values.reset(json_pack("{s:s%,s:f,s:f}", "location", widget.location.data(),
                               widget.location.size(), "latitude", widget.latitude,
                               "longitude", widget.longitude));
+        for (const auto& [key, value] : {std::pair{"temperature_unit", temperature_units.at(widget.weather_units.temperature)},
+             {"wind_unit", wind_units.at(widget.weather_units.wind)}, {"time_format", weather_time_formats.at(widget.weather_units.time)}}) {
+          if (value == "locale") json_object_del(settings, key);
+          else set(key, json_string(value.data()));
+        }
         if (widget.location_id) set("location_id", json_integer(widget.location_id));
         else json_object_del(settings, "location_id");
         break;

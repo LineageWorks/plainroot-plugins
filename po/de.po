@@ -8,8 +8,8 @@ msgstr ""
 msgid "Weather data by Open-Meteo"
 msgstr "Wetterdaten von Open-Meteo"
 
-msgid "Usage: plainroot-pluginsd --run [--headless] [--config FILE]\n       plainroot-pluginsd --status | --stop\n       plainroot-pluginsd --check [--config FILE]"
-msgstr "Aufruf: plainroot-pluginsd --run [--headless] [--config DATEI]\n        plainroot-pluginsd --status | --stop\n        plainroot-pluginsd --check [--config DATEI]"
+msgid "Usage: plainroot-pluginsd --run [--headless] [--config FILE]\n       plainroot-pluginsd --add-weather\n       plainroot-pluginsd --status | --stop\n       plainroot-pluginsd --check [--config FILE]"
+msgstr "Aufruf: plainroot-pluginsd --run [--headless] [--config DATEI]\n        plainroot-pluginsd --add-weather\n       plainroot-pluginsd --status | --stop\n        plainroot-pluginsd --check [--config DATEI]"
 
 msgid "Cannot connect to the session bus."
 msgstr "Keine Verbindung zum Sitzungsbus möglich."
@@ -273,3 +273,78 @@ msgstr "#RRGGBB oder leer für die Designfarbe."
 
 msgid "Background opacity (%)"
 msgstr "Hintergrunddeckkraft (%)"
+
+msgid "Partly cloudy"
+msgstr "Leicht bewölkt"
+
+msgid "Overcast"
+msgstr "Bedeckt"
+
+msgid "Freezing rain"
+msgstr "Gefrierender Regen"
+
+msgid "km/h"
+msgstr "km/h"
+
+msgid "mph"
+msgstr "mph"
+
+msgid "m/s"
+msgstr "m/s"
+
+#, c-format
+msgid "Today  %s / %s"
+msgstr "Heute  %s / %s"
+
+#, c-format
+msgid "Tomorrow  %s / %s"
+msgstr "Morgen  %s / %s"
+
+#, c-format
+msgid " · %s%% rain"
+msgstr " · %s%% Regen"
+
+#, c-format
+msgid "Feels like %s"
+msgstr "Gefühlt %s"
+
+#, c-format
+msgid "Humidity %s"
+msgstr "Luftfeuchte %s"
+
+#, c-format
+msgid "Wind %s"
+msgstr "Wind %s"
+
+#, c-format
+msgid "Updated %s"
+msgstr "Aktualisiert %s"
+
+msgid "Search Open-Meteo by city or postal code."
+msgstr "Ort oder Postleitzahl bei Open-Meteo suchen."
+
+msgid "Use locale default"
+msgstr "Regionale Vorgabe"
+
+msgid "Temperature unit"
+msgstr "Temperatureinheit"
+
+msgid "Wind speed unit"
+msgstr "Einheit der Windgeschwindigkeit"
+
+msgid "Loading…"
+msgstr "Lädt…"
+
+msgid "Cached"
+msgstr "Gespeichert"
+
+msgid "Offline"
+msgstr "Offline"
+
+#, c-format
+msgid "%s°F"
+msgstr "%s °F"
+
+#, c-format
+msgid "%s°C"
+msgstr "%s °C"

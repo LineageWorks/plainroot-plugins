@@ -5,6 +5,7 @@
 #include "placement_channel.hpp"
 #include "service.hpp"
 #include "weather.hpp"
+#include "weather_art.hpp"
 #include "weather_service.hpp"
 
 #include <plainroot/settings/client.h>
@@ -93,6 +94,7 @@ struct Resources {
   int placement_fd = -1;
   plainroot_toolkit_lua_canvas_view* clock_canvas = nullptr;
   plainroot_ui_widget* clock_panel = nullptr;
+  std::optional<WeatherArt> weather_art;
   bool analog = false;
   uint32_t clock_ink_role = PLAINROOT_UI_COLOR_ON_SURFACE_V3;
   std::array<plainroot_canvas_lua_value_v1, 4> clock_data{};
@@ -144,6 +146,7 @@ Fonts resolve_widget_fonts(const Widget* widget = nullptr) {
   plainroot_toolkit_font_resolver_options_v1 resolver{};
   resolver.struct_size = sizeof(resolver);
   resolver.font_file_utf8 = face.empty() ? nullptr : face.c_str();
+  if (widget && widget->kind == Kind::weather) resolver.family_utf8 = "Noto Sans";
   resolver.language = plainroot_i18n_language_tag_v1();
   Fonts fonts(plainroot_toolkit_font_set_create_v1(&resolver), plainroot_toolkit_font_set_destroy);
   if (!fonts) throw std::runtime_error("unable to resolve widget fonts");
@@ -259,6 +262,11 @@ void build_view(const Widget& widget, Resources& resources,
                                          &view_options, &resources.view, error.data(), error.size()) !=
       PLAINROOT_TOOLKIT_LUA_RESULT_OK)
     throw std::runtime_error(error.data());
+  if (widget.kind == Kind::weather) {
+    if (resources.app)
+      (void)plainroot_toolkit_application_follow_active_theme_v1(resources.app, resources.context, nullptr, 0);
+    resources.weather_art.emplace().attach(widget, panel);
+  }
   if (widget.clock_appearance) attach_clock_canvas(widget, resources, panel);
 }
 
@@ -334,7 +342,10 @@ struct Watch {
 
 Bindings weather_bindings(const Widget& widget, const std::optional<ForecastSnapshot>& forecast) {
   auto inputs = weather_input(widget, forecast.value_or(ForecastSnapshot{}));
-  if (!forecast) inputs["status"] = tr("Loading forecast…");
+  if (!forecast) {
+    inputs["condition"] = tr("Loading forecast…");
+    inputs["summary"] = tr("Loading…");
+  }
   return evaluate_service(widget.service_script, inputs);
 }
 
@@ -349,7 +360,12 @@ struct PlacementWatch {
   std::optional<ForecastSnapshot> forecast;
 
   void refresh_weather() {
-    update_bindings(resources, forecast_bindings, weather_bindings(widget, forecast));
+    resources.weather_art->update(forecast.value_or(ForecastSnapshot{}));
+    auto bindings = weather_bindings(widget, forecast);
+    const auto description = bindings.at("location") + " · " + bindings.at("temperature") + " · " + bindings.at("condition");
+    (void)plainroot_ui_widget_set_accessible_description_v1(plainroot_toolkit_lua_view_get_root_v1(resources.view),
+                                                           description.data(), description.size());
+    update_bindings(resources, forecast_bindings, std::move(bindings));
   }
 
   void update(const WidgetUpdate& update) {
@@ -500,7 +516,7 @@ void create_surface(const Widget& widget, Resources& resources,
   options.margins[0] = bounds.y;
   options.margins[3] = bounds.x;
   options.ui_context = resources.context;
-  if (widget.clock_appearance) {
+  if (widget.clock_appearance || resources.weather_art) {
     options.transparent = 1;
   } else {
     options.clear_color[0] = 0.09F;
@@ -514,6 +530,12 @@ void create_surface(const Widget& widget, Resources& resources,
        &resources.window, error.data(), error.size()) != PLAINROOT_TOOLKIT_RESULT_OK)
     throw std::runtime_error(error.data());
 
+  if (resources.weather_art && plainroot_toolkit_window_set_ready_callback_v1(resources.window,
+      [](void* data, plainroot_toolkit_window* window) {
+        auto& r = *static_cast<Resources*>(data);
+        r.weather_art->ready(window, r.view);
+      }, &resources) != PLAINROOT_TOOLKIT_RESULT_OK)
+    throw std::runtime_error("unable to attach weather icons");
   if (resources.placement_fd >= 0 && plainroot_toolkit_window_set_first_frame_callback_v1(
           resources.window, [](void* data, plainroot_toolkit_window*) {
             report_widget_surface_ready(*static_cast<int*>(data));
@@ -678,9 +700,12 @@ void check_widget(const Widget& widget) {
   build_view(widget, resources);
   const auto configured = resolve_bounds(widget, 1366, 768);
   const auto minimum = minimum_bounds(widget);
+  std::vector<Bounds> sizes{configured, minimum};
+  if (widget.kind == Kind::weather)
+    sizes.insert(sizes.end(), {{0, 0, 240, 120}, {0, 0, 320, 240}, {0, 0, 480, 200}, {0, 0, 480, 360}});
   const auto check_layout = [&](const Bindings& bindings) {
     apply(resources.view, bindings);
-    for (const auto geometry : {configured, minimum}) {
+    for (const auto geometry : sizes) {
       const plainroot_ui_rect_v1 bounds{sizeof(plainroot_ui_rect_v1), 0, 0,
                                       static_cast<float>(geometry.width), static_cast<float>(geometry.height)};
       if (plainroot_ui_context_layout_v1(resources.context, &bounds) != PLAINROOT_UI_RESULT_OK)

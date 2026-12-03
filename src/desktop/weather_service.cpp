@@ -98,11 +98,21 @@ class WeatherService::State {
   void initialize(Location& location, const std::string& url) {
     if (!cache) cache = std::make_unique<Cache>();
     auto [body, fetched] = cache->read(url);
+    bool previous_format = false;
+    if (body.empty() && url.starts_with("https://api.open-meteo.com/v1/forecast?latitude=")) {
+      if (const auto query = url.find("&timezone="); query != std::string::npos) {
+        const auto old_key = url.substr(0, query) + "&timezone=auto&forecast_days=2&current=temperature_2m,weather_code"
+            "&daily=temperature_2m_min,temperature_2m_max,precipitation_probability_max";
+        std::tie(body, fetched) = cache->read(old_key);
+        previous_format = true;
+      }
+    }
     const auto age = std::chrono::seconds(std::time(nullptr) - fetched);
-    const bool fresh = age >= 0s && age < refresh_interval;
+    const bool fresh = !previous_format && age >= 0s && age < refresh_interval;
     const auto forecast = decode_forecast(body, !fresh);
     if (!forecast.available) return;
     location.snapshot = forecast;
+    location.snapshot->fetched = fetched;
     if (fresh) location.due = Clock::now() + refresh_interval - age;
   }
 
@@ -160,6 +170,7 @@ class WeatherService::State {
           if (forecast.available) {
             service.cache->write(url, body);
             location.snapshot = forecast;
+            location.snapshot->fetched = std::time(nullptr);
             location.due = Clock::now() + refresh_interval;
             location.retry = initial_retry;
             break;

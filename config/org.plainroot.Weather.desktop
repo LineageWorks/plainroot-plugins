@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Add Weather Widget
+Name[de]=Wetter-Widget hinzufügen
+Name[ru]=Добавить виджет погоды
+Name[ar]=إضافة أداة الطقس
+Name[he]=הוספת יישומון מזג אוויר
+Icon=plainroot-weather
+Exec=plainroot-pluginsd --add-weather
+TryExec=plainroot-pluginsd
+Categories=Utility;
+Terminal=false

@@ -8,8 +8,8 @@ msgstr ""
 msgid "Weather data by Open-Meteo"
 msgstr "נתוני מזג אוויר מ־Open-Meteo"
 
-msgid "Usage: plainroot-pluginsd --run [--headless] [--config FILE]\n       plainroot-pluginsd --status | --stop\n       plainroot-pluginsd --check [--config FILE]"
-msgstr "שימוש: plainroot-pluginsd --run [--headless] [--config קובץ]\n       plainroot-pluginsd --status | --stop\n       plainroot-pluginsd --check [--config קובץ]"
+msgid "Usage: plainroot-pluginsd --run [--headless] [--config FILE]\n       plainroot-pluginsd --add-weather\n       plainroot-pluginsd --status | --stop\n       plainroot-pluginsd --check [--config FILE]"
+msgstr "שימוש: plainroot-pluginsd --run [--headless] [--config קובץ]\n       plainroot-pluginsd --add-weather\n       plainroot-pluginsd --status | --stop\n       plainroot-pluginsd --check [--config קובץ]"
 
 msgid "Cannot connect to the session bus."
 msgstr "לא ניתן להתחבר לאפיק ההפעלה."
@@ -273,3 +273,78 @@ msgstr "#RRGGBB או שדה ריק לשימוש בצבע ערכת הנושא."
 
 msgid "Background opacity (%)"
 msgstr "אטימות הרקע (%)"
+
+msgid "Partly cloudy"
+msgstr "מעונן חלקית"
+
+msgid "Overcast"
+msgstr "מעונן"
+
+msgid "Freezing rain"
+msgstr "גשם קופא"
+
+msgid "km/h"
+msgstr "קמ״ש"
+
+msgid "mph"
+msgstr "מייל לשעה"
+
+msgid "m/s"
+msgstr "מ׳ לשנייה"
+
+#, c-format
+msgid "Today  %s / %s"
+msgstr "היום  %s / %s"
+
+#, c-format
+msgid "Tomorrow  %s / %s"
+msgstr "מחר  %s / %s"
+
+#, c-format
+msgid " · %s%% rain"
+msgstr " · סיכוי לגשם %s%%"
+
+#, c-format
+msgid "Feels like %s"
+msgstr "מרגיש כמו %s"
+
+#, c-format
+msgid "Humidity %s"
+msgstr "לחות %s"
+
+#, c-format
+msgid "Wind %s"
+msgstr "רוח %s"
+
+#, c-format
+msgid "Updated %s"
+msgstr "עודכן %s"
+
+msgid "Search Open-Meteo by city or postal code."
+msgstr "חיפוש ב־Open-Meteo לפי עיר או מיקוד."
+
+msgid "Use locale default"
+msgstr "לפי הגדרות האזור"
+
+msgid "Temperature unit"
+msgstr "יחידת טמפרטורה"
+
+msgid "Wind speed unit"
+msgstr "יחידת מהירות הרוח"
+
+msgid "Loading…"
+msgstr "בטעינה…"
+
+msgid "Cached"
+msgstr "שמור"
+
+msgid "Offline"
+msgstr "לא מקוון"
+
+#, c-format
+msgid "%s°F"
+msgstr "%s°F"
+
+#, c-format
+msgid "%s°C"
+msgstr "%s°C"

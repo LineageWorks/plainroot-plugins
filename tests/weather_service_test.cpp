@@ -34,6 +34,30 @@ void until(WeatherService& service, const WeatherService::Locations& locations,
   require(false, message);
 }
 
+void test_weather_card() {
+  using namespace plainroot::plugins::desktop;
+  const auto storm = decode_forecast(R"({
+    "timezone":"Europe/Berlin",
+    "current":{"time":1764583200,"temperature_2m":10,"is_day":0,"weather_code":95,
+               "wind_speed_10m":36,"relative_humidity_2m":81,"apparent_temperature":7},
+    "daily":{"sunrise":[1764583210],"sunset":[1764619210]},
+    "hourly":{"time":[1764583200,1764586800,1764590400,1764594000],
+              "temperature_2m":[10,11,null,12],"weather_code":[95,2,0,66],"is_day":[0,1,1,1]}
+  })", true);
+  require(weather_scene(storm) == WeatherScene::storm && storm.hours[0].temperature == 11 &&
+          storm.hours[1].code == 66 && !storm.hours[2].time, "precipitation takes priority and hours start after now");
+  auto clear = storm;
+  clear.weather_code = 0;
+  require(weather_scene(clear) == WeatherScene::sunrise && weather_icon(2, true) == "few-clouds-night" &&
+          weather_icon(66, false) == "sleet", "solar transitions and night or freezing condition icons");
+  Widget widget{};
+  widget.weather_units = {2, 3, 2};
+  const auto data = weather_input(widget, storm);
+  require(std::get<std::string>(data.at("temperature_display")).find("50") != std::string::npos &&
+          std::get<std::string>(data.at("wind")).find("10 m/s") != std::string::npos &&
+          std::get<std::string>(data.at("temp3")) == "—", "unit overrides and missing readings");
+}
+
 void test_geocoding(const std::string& base) {
   using namespace plainroot::plugins::desktop;
   const plainroot_i18n_options_v1 locale{sizeof(locale), "C", "de-DE"};
@@ -89,6 +113,7 @@ int main(int argc, char** argv) {
   require(argc == 3, "expected a weather fixture URL and marker directory");
   const std::string address(argv[1]);
   test_geocoding(address);
+  test_weather_card();
   const std::filesystem::path markers(argv[2]);
   const auto shared = address + "/shared";
   const auto stale = address + "/stale";

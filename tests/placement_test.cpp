@@ -76,6 +76,7 @@ int main(int argc, char** argv) {
     auto forecast = find_widget(preset, "weather");
     forecast.location = "Test location";
     forecast.location_id = 2147714;
+    forecast.weather_units = {2, 3, 1};
     forecast.latitude = -33.8688;
     forecast.longitude = 151.2093;
     require(save_settings(configured, configured, settings_revision, forecast), "save weather settings");
@@ -89,7 +90,9 @@ int main(int argc, char** argv) {
             "new clock format preserves placement");
     const auto saved_forecast = find_widget(settings, "weather");
     require(saved_forecast.location == forecast.location && saved_forecast.latitude == forecast.latitude &&
-            saved_forecast.longitude == forecast.longitude && saved_forecast.location_id == forecast.location_id,
+            saved_forecast.longitude == forecast.longitude && saved_forecast.location_id == forecast.location_id &&
+            saved_forecast.weather_units.temperature == 2 && saved_forecast.weather_units.wind == 3 &&
+            saved_forecast.weather_units.time == 1,
             "weather place ID and coordinates round-trip together");
     forecast.location_id = 0;
     require(save_settings(configured, configured, settings_revision, forecast), "save a legacy weather location");

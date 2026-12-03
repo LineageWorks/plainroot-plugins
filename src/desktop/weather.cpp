@@ -2,62 +2,107 @@
 #include "localization.hpp"
 
 #include <jansson.h>
+#include <unicode/datefmt.h>
+#include <unicode/timezone.h>
+#include <unicode/ulocdata.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <format>
 #include <memory>
 
 namespace plainroot::plugins::desktop {
 namespace {
-const char* condition(int code) {
-  if (code == 0) return tr("Clear");
-  if (code >= 1 && code <= 3) return tr("Cloudy");
-  if (code == 45 || code == 48) return tr("Fog");
-  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return tr("Rain");
-  if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86)) return tr("Snow");
-  if (code >= 95 && code <= 99) return tr("Thunderstorms");
-  return tr("Unknown conditions");
+double number(const json_t* value, double low, double high, double missing) {
+  const double n = json_number_value(value);
+  return json_is_number(value) && n >= low && n <= high ? n : missing;
 }
 
-
-ForecastDay decode_day(const json_t* daily, size_t index) {
-  const auto value = [&](const char* name) {
-    return json_array_get(json_object_get(daily, name), index);
-  };
-  const auto* low = value("temperature_2m_min");
-  const auto* high = value("temperature_2m_max");
-  if (!json_is_number(low) || !json_is_number(high)) return {};
-  const auto min = json_number_value(low);
-  const auto max = json_number_value(high);
-  if (std::abs(min) > 200 || std::abs(max) > 200) return {};
-  const auto* chance = value("precipitation_probability_max");
-  const auto probability = json_number_value(chance);
-  return {min, max, json_is_number(chance) && probability >= 0 && probability <= 100
-                        ? probability : -1.0, true};
+int code(const json_t* value) {
+  return json_is_integer(value) ? static_cast<int>(number(value, 0, 99, -1)) : -1;
 }
 
-std::string daily_line(const char* pattern, const ForecastDay& day) {
-  if (!day.available) return {};
-  char line[256]{};
-  std::snprintf(line, sizeof(line), pattern, day.low, day.high);
-  if (day.rain >= 0) {
-    char rain[64]{};
-    std::snprintf(rain, sizeof(rain), tr(" · %.0f%% rain"), day.rain);
-    return std::string(line) + rain;
+int64_t timestamp(const json_t* value) {
+  const auto t = json_integer_value(value);
+  return t > 0 && t < 253402300800LL ? t : 0;
+}
+
+const char* condition(int c) {
+  switch (c) {
+    case 0: return tr("Clear");
+    case 1: case 2: return tr("Partly cloudy");
+    case 3: return tr("Overcast");
+    case 45: case 48: return tr("Fog");
+    case 56: case 57: case 66: case 67: return tr("Freezing rain");
+    case 51: case 53: case 55: case 61: case 63: case 65:
+    case 80: case 81: case 82: return tr("Rain");
+    case 71: case 73: case 75: case 77: case 85: case 86: return tr("Snow");
+    case 95: case 96: case 99: return tr("Thunderstorms");
+    default: return tr("Unknown conditions");
   }
-  return line;
 }
+
+ForecastDay decode_day(const json_t* daily, size_t i) {
+  const auto value = [&](const char* key) { return json_array_get(json_object_get(daily, key), i); };
+  const double low = number(value("temperature_2m_min"), -150, 150, -999);
+  const double high = number(value("temperature_2m_max"), -150, 150, -999);
+  return {low, high, number(value("precipitation_probability_max"), 0, 100, -1), low != -999 && high != -999};
+}
+
+std::string digits(double v) {
+  char buf[64];
+  size_t length{};
+  if (plainroot_i18n_format_number_for_tag_v1(nullptr, v, 1, 0, 0, 0, buf, sizeof(buf), &length) ==
+      PLAINROOT_I18N_RESULT_OK) return std::string(buf, length);
+  return std::format("{:.0f}", v);
+}
+
+template<class... Args>
+std::string message(const char* pattern, const Args&... args) {
+  char buf[256]{};
+  std::snprintf(buf, sizeof(buf), pattern, args.c_str()...);
+  return buf;
+}
+}
+
+std::string_view weather_icon(int c, bool night, double wind) {
+  switch (c) {
+    case 0: return wind >= 50 ? "windy" : night ? "clear-night" : "clear";
+    case 1: case 2: return night ? "few-clouds-night" : "few-clouds";
+    case 3: return "overcast";
+    case 45: case 48: return "fog";
+    case 56: case 57: case 66: case 67: return "sleet";
+    case 51: case 53: case 55: case 80: return "showers-scattered";
+    case 61: case 63: case 65: case 81: case 82: return "showers";
+    case 71: case 73: case 75: case 77: case 85: case 86: return "snow";
+    case 95: case 96: case 99: return "storm";
+    default: return {};
+  }
+}
+
+WeatherScene weather_scene(const ForecastSnapshot& f) {
+  const auto icon = weather_icon(f.weather_code, f.day == 0);
+  if (!f.available || icon.empty()) return WeatherScene::neutral;
+  if (icon == "storm") return WeatherScene::storm;
+  if (icon == "sleet" || icon.starts_with("showers")) return WeatherScene::rain;
+  if (icon == "snow") return WeatherScene::snow;
+  if (icon == "fog") return WeatherScene::fog;
+  if (icon == "overcast") return WeatherScene::cloud;
+  if (f.observed && f.sunrise && std::abs(f.observed - f.sunrise) <= 1800) return WeatherScene::sunrise;
+  if (f.observed && f.sunset && std::abs(f.observed - f.sunset) <= 1800) return WeatherScene::sunset;
+  return f.day == 0 ? WeatherScene::night : WeatherScene::day;
 }
 
 std::string forecast_url(const Widget& widget) {
-  const auto coordinate = [](double value) {
-    return std::abs(value) < 0.000005 ? 0.0 : value;
-  };
+  const auto coordinate = [](double v) { return std::abs(v) < 0.000005 ? 0.0 : v; };
   return std::format(
       "https://api.open-meteo.com/v1/forecast?latitude={:.5f}&longitude={:.5f}"
-      "&timezone=auto&forecast_days=2&current=temperature_2m,weather_code"
-      "&daily=temperature_2m_min,temperature_2m_max,precipitation_probability_max",
+      "&timezone=auto&timeformat=unixtime&forecast_days=2"
+      "&current=temperature_2m,weather_code,is_day,apparent_temperature,relative_humidity_2m,wind_speed_10m"
+      "&hourly=temperature_2m,weather_code,is_day"
+      "&daily=temperature_2m_min,temperature_2m_max,precipitation_probability_max,sunrise,sunset",
       coordinate(widget.latitude), coordinate(widget.longitude));
 }
 
@@ -66,27 +111,85 @@ ForecastSnapshot decode_forecast(std::string_view body, bool stale) {
   std::unique_ptr<json_t, decltype(&json_decref)> data(
       json_loadb(body.data(), body.size(), JSON_REJECT_DUPLICATES, nullptr), json_decref);
   const auto* current = json_object_get(data.get(), "current");
-  const auto* temperature = json_object_get(current, "temperature_2m");
-  if (!json_is_number(temperature) || std::abs(json_number_value(temperature)) > 200)
-    return {};
-  const auto* code = json_object_get(current, "weather_code");
-  const auto number = json_integer_value(code);
+  const auto field = [current](const char* key) { return json_object_get(current, key); };
+  ForecastSnapshot f;
+  f.temperature = number(field("temperature_2m"), -200, 200, -999);
+  if (f.temperature == -999) return {};
+  f.available = true;
+  f.stale = stale;
+  f.weather_code = code(field("weather_code"));
+  f.day = static_cast<int>(number(field("is_day"), 0, 1, -1));
+  f.feels_like = number(field("apparent_temperature"), -200, 200, -999);
+  f.humidity = number(field("relative_humidity_2m"), 0, 100, -1);
+  f.wind = number(field("wind_speed_10m"), 0, 600, -1);
+  f.observed = timestamp(field("time"));
+  const auto* zone = json_string_value(json_object_get(data.get(), "timezone"));
+  if (zone && std::strlen(zone) < f.timezone.size()) std::strcpy(f.timezone.data(), zone);
   const auto* daily = json_object_get(data.get(), "daily");
-  return {json_number_value(temperature), decode_day(daily, 0), decode_day(daily, 1),
-          json_is_integer(code) && number >= 0 && number <= 99 ? static_cast<int>(number) : -1,
-          true, stale};
+  f.today = decode_day(daily, 0);
+  f.tomorrow = decode_day(daily, 1);
+  f.sunrise = timestamp(json_array_get(json_object_get(daily, "sunrise"), 0));
+  f.sunset = timestamp(json_array_get(json_object_get(daily, "sunset"), 0));
+  const auto* hourly = json_object_get(data.get(), "hourly");
+  auto* times = json_object_get(hourly, "time");
+  size_t next = 0;
+  for (size_t i = 0; f.observed && i < json_array_size(times) && next < f.hours.size(); ++i) {
+    const auto t = timestamp(json_array_get(times, i));
+    if (t <= f.observed) continue;
+    const auto at = [&](const char* key) { return json_array_get(json_object_get(hourly, key), i); };
+    const auto temp = number(at("temperature_2m"), -200, 200, -999);
+    if (temp != -999) f.hours[next++] = {t, temp, code(at("weather_code")), json_integer_value(at("is_day")) == 0};
+  }
+  return f;
 }
 
-Inputs weather_input(const Widget& widget, const ForecastSnapshot& forecast) {
-  Inputs input{{"location", widget.location == "Nazareth, Israel"
-                                ? tr("Nazareth, Israel") : widget.location},
-               {"status", tr("Weather unavailable")}};
-  if (!forecast.available) return input;
-  input["temperature"] = forecast.temperature;
-  input["condition"] = condition(forecast.weather_code);
-  input["today"] = daily_line(tr("Today %.0f° to %.0f°"), forecast.today);
-  input["tomorrow"] = daily_line(tr("Tomorrow %.0f° to %.0f°"), forecast.tomorrow);
-  input["status"] = forecast.stale ? tr("Cached forecast") : "";
+Inputs weather_input(const Widget& widget, const ForecastSnapshot& f) {
+  const auto* lang = plainroot_i18n_language_tag_v1();
+  const auto locale = icu::Locale::createCanonical(lang ? lang : "en");
+  UErrorCode error = U_ZERO_ERROR;
+  const auto system = ulocdata_getMeasurementSystem(locale.getName(), &error);
+  const auto& units = widget.weather_units;
+  const bool fahrenheit = units.temperature == 2 || (!units.temperature && system == UMS_US);
+  const auto degrees = [&](double c) { return digits(fahrenheit ? c * 1.8 + 32 : c); };
+  const auto temp = [&](double c) { return degrees(c) + "°"; };
+  const auto wind_unit = units.wind ? units.wind : (system == UMS_SI ? 1 : 2);
+  const char* speed_unit = wind_unit == 2 ? tr("mph") : wind_unit == 3 ? tr("m/s") : tr("km/h");
+  const auto daily = [&](const char* pattern, const ForecastDay& d) {
+    auto line = message(pattern, d.available ? temp(d.low) : "—", d.available ? temp(d.high) : "—");
+    if (d.available && d.rain >= 0) line += message(tr(" · %s%% rain"), digits(d.rain));
+    return line;
+  };
+  const char* clock = units.time == 1 ? "hm" : units.time == 2 ? "Hm" : "jm";
+  const auto time = [&](int64_t t, bool date = false) -> std::string {
+    if (!t || !f.timezone.front()) return "—";
+    UErrorCode status = U_ZERO_ERROR;
+    std::unique_ptr<icu::DateFormat> formatter(icu::DateFormat::createInstanceForSkeleton(
+        (date ? std::string("Md") + clock : std::string(clock)).c_str(), locale, status));
+    if (U_FAILURE(status) || !formatter) return "—";
+    formatter->adoptTimeZone(icu::TimeZone::createTimeZone(f.timezone.data()));
+    icu::UnicodeString formatted;
+    formatter->format(t * 1000.0, formatted);
+    std::string utf8;
+    return formatted.toUTF8String(utf8);
+  };
+  Inputs input{{"location", widget.location == "Nazareth, Israel" ? tr("Nazareth, Israel") : widget.location},
+      {"temperature_display", f.available ? message(fahrenheit ? tr("%s°F") : tr("%s°C"), degrees(f.temperature)) : "—"},
+      {"summary", !f.available ? tr("Offline") : f.stale ? tr("Cached") : ""},
+      {"short_temp", f.available ? temp(f.temperature) : "—"},
+      {"condition", f.available ? condition(f.weather_code) : tr("Weather unavailable")},
+      {"today", daily(tr("Today  %s / %s"), f.today)}, {"tomorrow", daily(tr("Tomorrow  %s / %s"), f.tomorrow)},
+      {"feels", message(tr("Feels like %s"), f.feels_like == -999 ? std::string("—") : temp(f.feels_like))},
+      {"humidity", message(tr("Humidity %s"), f.humidity < 0 ? std::string("—") : digits(f.humidity) + "%")},
+      {"wind", message(tr("Wind %s"), f.wind < 0 ? std::string("—") :
+          digits(f.wind * (wind_unit == 2 ? 0.621371 : wind_unit == 3 ? 1 / 3.6 : 1)) + " " + speed_unit)},
+      {"status", f.stale ? tr("Cached forecast") : ""}, {"updated", f.fetched ? message(tr("Updated %s"), time(f.fetched, true)) : ""}};
+  if (f.available) input["temperature"] = f.temperature;
+  for (size_t i = 0; i < f.hours.size(); ++i) {
+    const auto& hour = f.hours[i];
+    const auto suffix = std::to_string(i + 1);
+    input["hour" + suffix] = time(hour.time);
+    input["temp" + suffix] = hour.time ? temp(hour.temperature) : "—";
+  }
   return input;
 }
 }

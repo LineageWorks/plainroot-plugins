@@ -8,8 +8,8 @@ msgstr ""
 msgid "Weather data by Open-Meteo"
 msgstr "Данные Open-Meteo"
 
-msgid "Usage: plainroot-pluginsd --run [--headless] [--config FILE]\n       plainroot-pluginsd --status | --stop\n       plainroot-pluginsd --check [--config FILE]"
-msgstr "Использование: plainroot-pluginsd --run [--headless] [--config ФАЙЛ]\n                plainroot-pluginsd --status | --stop\n                plainroot-pluginsd --check [--config ФАЙЛ]"
+msgid "Usage: plainroot-pluginsd --run [--headless] [--config FILE]\n       plainroot-pluginsd --add-weather\n       plainroot-pluginsd --status | --stop\n       plainroot-pluginsd --check [--config FILE]"
+msgstr "Использование: plainroot-pluginsd --run [--headless] [--config ФАЙЛ]\n                plainroot-pluginsd --add-weather\n       plainroot-pluginsd --status | --stop\n                plainroot-pluginsd --check [--config ФАЙЛ]"
 
 msgid "Cannot connect to the session bus."
 msgstr "Не удалось подключиться к шине сеанса."
@@ -273,3 +273,78 @@ msgstr "#RRGGBB или оставьте пустым для цвета темы.
 
 msgid "Background opacity (%)"
 msgstr "Непрозрачность фона (%)"
+
+msgid "Partly cloudy"
+msgstr "Переменная облачность"
+
+msgid "Overcast"
+msgstr "Пасмурно"
+
+msgid "Freezing rain"
+msgstr "Ледяной дождь"
+
+msgid "km/h"
+msgstr "км/ч"
+
+msgid "mph"
+msgstr "миль/ч"
+
+msgid "m/s"
+msgstr "м/с"
+
+#, c-format
+msgid "Today  %s / %s"
+msgstr "Сегодня  %s / %s"
+
+#, c-format
+msgid "Tomorrow  %s / %s"
+msgstr "Завтра  %s / %s"
+
+#, c-format
+msgid " · %s%% rain"
+msgstr " · осадки %s%%"
+
+#, c-format
+msgid "Feels like %s"
+msgstr "Ощущается как %s"
+
+#, c-format
+msgid "Humidity %s"
+msgstr "Влажность %s"
+
+#, c-format
+msgid "Wind %s"
+msgstr "Ветер %s"
+
+#, c-format
+msgid "Updated %s"
+msgstr "Обновлено %s"
+
+msgid "Search Open-Meteo by city or postal code."
+msgstr "Поиск в Open-Meteo по городу или почтовому индексу."
+
+msgid "Use locale default"
+msgstr "По региональным настройкам"
+
+msgid "Temperature unit"
+msgstr "Единица температуры"
+
+msgid "Wind speed unit"
+msgstr "Единица скорости ветра"
+
+msgid "Loading…"
+msgstr "Загрузка…"
+
+msgid "Cached"
+msgstr "Из кеша"
+
+msgid "Offline"
+msgstr "Нет сети"
+
+#, c-format
+msgid "%s°F"
+msgstr "%s °F"
+
+#, c-format
+msgid "%s°C"
+msgstr "%s °C"
