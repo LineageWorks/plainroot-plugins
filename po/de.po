@@ -434,3 +434,135 @@ msgstr "Sekunden anzeigen"
 
 msgid "Follow time of day"
 msgstr "Nach Tageszeit"
+
+msgid "Automatic"
+msgstr "Automatisch"
+
+msgid "Below metadata"
+msgstr "Unter den Titelinformationen"
+
+msgid "Blurred cover"
+msgstr "Unscharfes Cover"
+
+msgid "Could not control playback."
+msgstr "Wiedergabe konnte nicht gesteuert werden."
+
+msgid "Cover accent"
+msgstr "Akzent vom Cover"
+
+msgid "Enter a whole number from 0 to 4096."
+msgstr "Geben Sie eine ganze Zahl von 0 bis 4096 ein."
+
+msgid "Enter a whole number from 0 to 512."
+msgstr "Geben Sie eine ganze Zahl von 0 bis 512 ein."
+
+msgid "Enter a whole number from 2 to 2048."
+msgstr "Geben Sie eine ganze Zahl von 2 bis 2048 ein."
+
+msgid "Expanded"
+msgstr "Erweitert"
+
+msgid "From 0 to 10. Leave blank for default gain."
+msgstr "Von 0 bis 10. Leer für die Standardverstärkung."
+
+msgid "Inline"
+msgstr "In der Zeile"
+
+msgid "Media source"
+msgstr "Medienquelle"
+
+msgid "Mute"
+msgstr "Stummschalten"
+
+msgid "Next"
+msgstr "Weiter"
+
+msgid "No active player"
+msgstr "Kein aktiver Player"
+
+msgid "Now playing"
+msgstr "Aktuelle Wiedergabe"
+
+msgid "Pause"
+msgstr "Pause"
+
+msgid "Paused"
+msgstr "Pausiert"
+
+msgid "Play"
+msgstr "Wiedergabe"
+
+msgid "Player"
+msgstr "Player"
+
+msgid "Player background"
+msgstr "Player-Hintergrund"
+
+msgid "Player settings"
+msgstr "Player-Einstellungen"
+
+msgid "Previous"
+msgstr "Zurück"
+
+msgid "Repeat"
+msgstr "Wiederholen"
+
+msgid "Repeat track"
+msgstr "Titel wiederholen"
+
+msgid "Seek"
+msgstr "Wiedergabeposition"
+
+msgid "Shuffle"
+msgstr "Zufallswiedergabe"
+
+msgid "Sound visualizer · Audio input"
+msgstr "Audiovisualisierung · Audioeingang"
+
+msgid "Sound visualizer · Default output mix"
+msgstr "Audiovisualisierung · Standardausgabemix"
+
+msgid "Sound visualizer · Selected output mix"
+msgstr "Audiovisualisierung · Mix des gewählten Ausgangs"
+
+msgid "Spectrum sample count"
+msgstr "Spektrum-Abtastwerte"
+
+msgid "Stop"
+msgstr "Stopp"
+
+msgid "Stopped"
+msgstr "Gestoppt"
+
+msgid "System"
+msgstr "System"
+
+msgid "Transparent"
+msgstr "Transparent"
+
+msgid "Turn repeat off"
+msgstr "Wiederholung ausschalten"
+
+msgid "Turn shuffle off"
+msgstr "Zufallswiedergabe ausschalten"
+
+msgid "Unmute"
+msgstr "Stummschaltung aufheben"
+
+msgid "Use 0 for automatic sizing."
+msgstr "0 wählt die Größe automatisch."
+
+msgid "Visualizer height (px)"
+msgstr "Höhe der Audiovisualisierung (px)"
+
+msgid "Visualizer placement"
+msgstr "Position der Audiovisualisierung"
+
+msgid "Visualizer width (px)"
+msgstr "Breite der Audiovisualisierung (px)"
+
+msgid "Volume"
+msgstr "Lautstärke"
+
+msgid "Unknown duration"
+msgstr "Unbekannte Dauer"

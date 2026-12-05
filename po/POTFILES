@@ -4,6 +4,7 @@ src/desktop/daemon_control.cpp
 src/desktop/edit_session.cpp
 src/desktop/editor.cpp
 src/desktop/settings_dialog.cpp
+src/desktop/player.cpp
 src/desktop/weather.cpp
 src/desktop/widget.cpp
 po/lua-messages.cpp

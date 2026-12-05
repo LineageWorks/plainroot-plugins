@@ -10,7 +10,7 @@
 
 namespace plainroot::plugins::desktop {
 
-enum class Kind { clock, weather, visualizer };
+enum class Kind { clock, weather, visualizer, player };
 enum class VisualizerView : std::size_t { bars, wave, wave_line, spectrum_waves };
 
 inline constexpr std::array<std::string_view, 4> visualizer_views{
@@ -81,6 +81,17 @@ struct WeatherUnits {
   size_t temperature{}, wind{}, time{};
 };
 
+inline constexpr std::array<std::string_view, 5> player_backgrounds{
+    "system", "transparent", "solid", "blurred-artwork", "artwork-accent"};
+inline constexpr std::array<std::string_view, 4> player_visualizers{"off", "inline", "below", "expanded"};
+
+struct PlayerOptions {
+  size_t background{}, visualizer{};
+  std::string background_color;
+  int sample_count = 1024;
+  int visualizer_width = 0, visualizer_height = 0;
+};
+
 struct Widget {
   Kind kind;
   std::string id;
@@ -95,7 +106,9 @@ struct Widget {
   size_t weather_animation{};
   double latitude{}, longitude{};
   VisualizerOptions visualizer;
+  PlayerOptions player;
   std::filesystem::path service_script, widget_script;
+  std::filesystem::path package;
 };
 
 struct WidgetAddition {

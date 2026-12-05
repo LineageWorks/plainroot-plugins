@@ -96,7 +96,7 @@ def main():
                            plugins / "plainroot-pluginsd", "--run", "--config", config], env=env) as daemon:
         try:
             hypr("dismissnotify")
-            wait_for(lambda: call("GetWidgetTypes", check=False) == "(uint32 7,)", "daemon did not start")
+            wait_for(lambda: call("GetWidgetTypes", check=False) == "(uint32 15,)", "daemon did not start")
             clock = "org.plainroot.Plugins.clock"
             weather = "org.plainroot.Plugins.weather"
             visualizer = "bars"

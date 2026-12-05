@@ -41,10 +41,14 @@ int main(int argc, char** argv) {
 
     const auto catalog = available_widget_types();
     require(catalog == (PLAINROOT_PLUGINS_WIDGET_CLOCK | PLAINROOT_PLUGINS_WIDGET_WEATHER |
-                        PLAINROOT_PLUGINS_WIDGET_VISUALIZER), "the catalog reports the installed packages");
+                        PLAINROOT_PLUGINS_WIDGET_VISUALIZER | PLAINROOT_PLUGINS_WIDGET_PLAYER), "the catalog reports the installed packages");
     const auto from_empty = prepare_widget(R"({"version":1,"widgets":[]})",
         PLAINROOT_PLUGINS_WIDGET_CLOCK, "DP-2", 390, 844);
     require(from_empty.widgets.size() == 1 && from_empty.id == "clock", "a blank desktop accepts a widget");
+    const auto player = prepare_widget(from_empty.layout, PLAINROOT_PLUGINS_WIDGET_PLAYER, "DP-2", 768, 1024);
+    const auto& media = find_widget(player.widgets, "player");
+    require(media.kind == Kind::player && media.player.visualizer == 0 &&
+            media.visualizer.bar_count == 24, "the optional Player has its own preset");
     const auto added = prepare_widget(from_empty.layout, PLAINROOT_PLUGINS_WIDGET_CLOCK, "eDP-1", 390, 844);
     const auto& second = find_widget(added.widgets, added.id);
     const auto center = resolve_bounds(second, 390, 844);

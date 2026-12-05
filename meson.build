@@ -58,6 +58,21 @@ install_headers('include/plainroot/plugins/client.h', subdir: 'plainroot/plugins
 pkg = import('pkgconfig')
 pkg.generate(plugins_client, description: 'Plainroot desktop widget host client')
 
+media_dependencies = [gio_dep, core_dep, image_dep, dependency('libcurl', version: '>= 7.85')]
+media_lib = static_library(
+  'plainroot-plugins-media', ['src/media/media_provider.cpp', 'src/media/media_artwork.cpp'],
+  include_directories: include_directories('include'),
+  dependencies: media_dependencies,
+  install: true,
+)
+pkg.generate(media_lib, description: 'Plainroot internal media widget support',
+             requires: media_dependencies)
+install_headers('include/plainroot/plugins/detail/media_provider.hpp',
+                'include/plainroot/plugins/detail/media_artwork.hpp',
+                subdir: 'plainroot/plugins/detail')
+media_dep = declare_dependency(link_with: media_lib,
+  include_directories: include_directories('include'), dependencies: media_dependencies)
+
 plugin_data_dir = get_option('datadir') / 'plainroot-plugins'
 desktop_support = static_library(
   'plainroot-plugin-desktop-support',
@@ -76,20 +91,33 @@ desktop_dep = declare_dependency(
   dependencies: [config_dep, core_dep, json_dep, lua_dep],
 )
 
+installed_visualizer_views = get_option('prefix') / get_option('datadir') / 'plainroot-audio-visualizer/views'
+visualizer_source = audio_visualizer_dep.get_variable(pkgconfig: 'srcdir', default_value: '')
+visualizer_views = installed_visualizer_views
+visualizer_view_args = ['-DPLAINROOT_AUDIO_VISUALIZER_VIEWS_DIR="' + installed_visualizer_views + '"']
+if visualizer_source != ''
+  visualizer_views = visualizer_source / 'views'
+  visualizer_view_args += ['-DPLAINROOT_AUDIO_VISUALIZER_VIEWS_SOURCE_DIR="' + visualizer_views + '"']
+endif
+
 desktop_host = executable(
   'plainroot-pluginsd',
   ['src/desktop/main.cpp', 'src/desktop/widget.cpp', 'src/desktop/weather_art.cpp', 'src/desktop/clock_art.cpp', 'src/desktop/widget_texture.cpp', 'src/desktop/weather.cpp',
    'src/desktop/geocoding.cpp', 'src/desktop/weather_service.cpp',
    'src/desktop/editor.cpp', 'src/desktop/settings_dialog.cpp', 'src/desktop/edit_session.cpp',
-   'src/desktop/hyprland_edit_workspace.cpp', 'src/desktop/daemon_control.cpp'],
+   'src/desktop/hyprland_edit_workspace.cpp', 'src/desktop/daemon_control.cpp',
+   'src/desktop/player.cpp', 'src/audio/pipewire_capture.cpp', 'src/plugins/sound_visualizer.c'],
+  c_args: visualizer_view_args,
   link_with: plugins_client,
-  dependencies: [desktop_dep, i18n_dep, toolkit_dep, toolkit_lua_dep, toolkit_canvas_dep, net_dep,
+  dependencies: [desktop_dep, media_dep, audio_visualizer_dep, core_dep, i18n_dep, toolkit_dep, toolkit_lua_dep, toolkit_canvas_dep, net_dep,
                  canvas_lua_dep, ui_dep, image_dep, icu_deps, glib_dep, gio_dep, sqlite_dep, threads_dep,
                  render_dep, wayland_adapter_dep, systemd_dep, audio_dep],
   install: true,
 )
 test('preconfigured desktop widgets', desktop_host,
      args: ['--config', files('config/desktop.json'), '--check'])
+test('Player responsive desktop layout', desktop_host,
+     args: ['--config', files('packages/player/desktop.json'), '--check'])
 test('Independently installed Lua widget packages', find_program('python3'),
      args: [files('tests/external_package_test.py'), desktop_host])
 
@@ -157,15 +185,6 @@ example_plugin = shared_module(
   install: false,
   build_by_default: get_option('build_tests'),
 )
-
-installed_visualizer_views = get_option('prefix') / get_option('datadir') / 'plainroot-audio-visualizer/views'
-visualizer_source = audio_visualizer_dep.get_variable(pkgconfig: 'srcdir', default_value: '')
-visualizer_views = installed_visualizer_views
-visualizer_view_args = ['-DPLAINROOT_AUDIO_VISUALIZER_VIEWS_DIR="' + installed_visualizer_views + '"']
-if visualizer_source != ''
-  visualizer_views = visualizer_source / 'views'
-  visualizer_view_args += ['-DPLAINROOT_AUDIO_VISUALIZER_VIEWS_SOURCE_DIR="' + visualizer_views + '"']
-endif
 
 sound_visualizer_plugin = shared_module(
   'plainroot-sound-visualizer',

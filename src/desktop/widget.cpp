@@ -1,5 +1,6 @@
 #include "widget.hpp"
 #include "clock_art.hpp"
+#include "player.hpp"
 
 #include "geocoding.hpp"
 #include "localization.hpp"
@@ -95,6 +96,7 @@ struct Resources {
   int placement_fd = -1;
   plainroot_toolkit_lua_canvas_view* clock_canvas = nullptr;
   std::optional<WeatherArt> weather_art;
+  std::unique_ptr<Player> player;
   ClockArt clock_art;
   bool analog = false;
   uint32_t clock_ink_role = PLAINROOT_UI_COLOR_ON_SURFACE_V3;
@@ -105,6 +107,7 @@ struct Resources {
     Error ignored{};
     if (view) plainroot_toolkit_lua_view_destroy_v1(view, ignored.data(), ignored.size());
     if (window) plainroot_toolkit_window_destroy(window);
+    player.reset();
     if (app && context) plainroot_toolkit_application_unfollow_active_theme_v1(app, context);
     if (context) plainroot_ui_context_destroy(context);
     plainroot_toolkit_lua_canvas_view_destroy(clock_canvas);
@@ -147,7 +150,7 @@ Fonts resolve_widget_fonts(const Widget* widget = nullptr) {
   plainroot_toolkit_font_resolver_options_v1 resolver{};
   resolver.struct_size = sizeof(resolver);
   resolver.font_file_utf8 = face.empty() ? nullptr : face.c_str();
-  if (widget && widget->kind == Kind::weather) resolver.family_utf8 = "Noto Sans";
+  if (widget && (widget->kind == Kind::weather || widget->kind == Kind::player)) resolver.family_utf8 = "Noto Sans";
   resolver.language = plainroot_i18n_language_tag_v1();
   Fonts fonts(plainroot_toolkit_font_set_create_v1(&resolver), plainroot_toolkit_font_set_destroy);
   if (!fonts) throw std::runtime_error("unable to resolve widget fonts");
@@ -261,6 +264,14 @@ void build_view(const Widget& widget, Resources& resources,
   auto* panel = plainroot_ui_box_create_v1(resources.context, PLAINROOT_UI_AXIS_VERTICAL, 0.0F, 1.0F);
   if (!panel || plainroot_ui_context_set_root_v1(resources.context, panel) != PLAINROOT_UI_RESULT_OK)
     throw std::runtime_error("unable to attach widget root");
+  if (widget.kind == Kind::player) {
+    if (resources.app)
+      (void)plainroot_toolkit_application_follow_theme_target_v1(
+          resources.app, resources.context, "org.plainroot.player", nullptr, 0);
+    resources.player = std::make_unique<Player>(widget);
+    resources.player->attach(resources.context, panel);
+    return;
+  }
   plainroot_toolkit_lua_view_options_v1 view_options{};
   view_options.struct_size = sizeof(view_options);
   view_options.translate = translate;
@@ -529,7 +540,7 @@ void create_surface(const Widget& widget, Resources& resources,
   options.margins[0] = bounds.y;
   options.margins[3] = bounds.x;
   options.ui_context = resources.context;
-  if (widget.clock_appearance || resources.weather_art) {
+  if (widget.clock_appearance || resources.weather_art || resources.player) {
     options.transparent = 1;
   } else {
     options.clear_color[0] = 0.09F;
@@ -537,7 +548,7 @@ void create_surface(const Widget& widget, Resources& resources,
     options.clear_color[2] = 0.11F;
     options.clear_color[3] = 1.0F;
   }
-  options.keyboard_interactivity = widget.kind == Kind::weather
+  options.keyboard_interactivity = (widget.kind == Kind::weather || widget.kind == Kind::player)
       ? PLAINROOT_TOOLKIT_LAYER_KEYBOARD_ON_DEMAND : PLAINROOT_TOOLKIT_LAYER_KEYBOARD_NONE;
   if (plainroot_toolkit_window_create_layer_v1(resources.app, &options, nullptr, nullptr,
        &resources.window, error.data(), error.size()) != PLAINROOT_TOOLKIT_RESULT_OK)
@@ -557,6 +568,17 @@ void create_surface(const Widget& widget, Resources& resources,
         }, &resources) != PLAINROOT_TOOLKIT_RESULT_OK)
       throw std::runtime_error("unable to attach weather artwork");
   }
+  if (resources.player) {
+    resources.player->resize(bounds.width, bounds.height);
+    if (plainroot_toolkit_window_set_resize_callback_v1(resources.window, [](void* data, plainroot_toolkit_window*,
+            const plainroot_toolkit_window_state_v1* state, const plainroot_ui_rect_v1*) {
+          static_cast<Player*>(data)->resize(state->width, state->height);
+        }, resources.player.get()) != PLAINROOT_TOOLKIT_RESULT_OK ||
+        plainroot_toolkit_window_set_ready_callback_v1(resources.window, [](void* data, plainroot_toolkit_window* window) {
+          static_cast<Player*>(data)->ready(window);
+        }, resources.player.get()) != PLAINROOT_TOOLKIT_RESULT_OK)
+      throw std::runtime_error("unable to attach Player controls");
+  }
   if (resources.placement_fd >= 0 && plainroot_toolkit_window_set_first_frame_callback_v1(
           resources.window, [](void* data, plainroot_toolkit_window*) {
             report_widget_surface_ready(*static_cast<int*>(data));
@@ -566,6 +588,7 @@ void create_surface(const Widget& widget, Resources& resources,
 
 Bindings initial_state(const Widget& widget, Resources& resources) {
   if (widget.kind == Kind::clock) return clock_state(widget, resources, local_time(std::time(nullptr)));
+  if (widget.kind == Kind::player) return {};
   return weather_bindings(widget, std::nullopt);
 }
 
@@ -735,9 +758,12 @@ void check_widget(const Widget& widget) {
   std::vector<Bounds> sizes{configured, minimum};
   if (widget.kind == Kind::weather)
     sizes.insert(sizes.end(), {{0, 0, 240, 120}, {0, 0, 320, 240}, {0, 0, 480, 200}, {0, 0, 480, 360}});
+  if (widget.kind == Kind::player)
+    sizes.insert(sizes.end(), {{0, 0, 240, 56}, {0, 0, 320, 72}, {0, 0, 480, 136}, {0, 0, 640, 240}, {0, 0, 240, 320}});
   const auto check_layout = [&](const Bindings& bindings) {
-    apply(resources.view, bindings);
+    if (resources.view) apply(resources.view, bindings);
     for (const auto geometry : sizes) {
+      if (resources.player) resources.player->resize(geometry.width, geometry.height);
       const plainroot_ui_rect_v1 bounds{sizeof(plainroot_ui_rect_v1), 0, 0,
                                       static_cast<float>(geometry.width), static_cast<float>(geometry.height)};
       if (plainroot_ui_context_layout_v1(resources.context, &bounds) != PLAINROOT_UI_RESULT_OK)
@@ -767,7 +793,7 @@ int run_widget(const Widget& widget, int placement_fd) {
   resources.app = application.get();
   build_view(widget, resources);
   auto initial = initial_state(widget, resources);
-  apply(resources.view, initial);
+  if (resources.view) apply(resources.view, initial);
 
   const auto output = output_for(resources.app, widget);
   if (!output.struct_size) throw std::runtime_error("widget output is unavailable: " + widget.output);
@@ -798,7 +824,7 @@ int run_widget(const Widget& widget, int placement_fd) {
   }, -1, -1, {}, {}};
   std::jthread updates;
   if (widget.kind == Kind::clock) clock.start();
-  else if (placement_fd < 0)
+  else if (widget.kind == Kind::weather && placement_fd < 0)
     updates = std::jthread([&](std::stop_token stop) { run_weather_updates(placement, widget, stop); });
   const auto result = plainroot_toolkit_application_run_v1(resources.app, error.data(), error.size());
   if (result != PLAINROOT_TOOLKIT_RESULT_OK) throw std::runtime_error(error.data());

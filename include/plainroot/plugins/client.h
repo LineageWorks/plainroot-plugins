@@ -42,6 +42,7 @@ typedef enum {
   PLAINROOT_PLUGINS_WIDGET_CLOCK = 1u << 0,
   PLAINROOT_PLUGINS_WIDGET_WEATHER = 1u << 1,
   PLAINROOT_PLUGINS_WIDGET_VISUALIZER = 1u << 2,
+  PLAINROOT_PLUGINS_WIDGET_PLAYER = 1u << 3,
 } plainroot_plugins_widget_v1;
 
 /* Returns the mask of desktop widget types available from this host. */

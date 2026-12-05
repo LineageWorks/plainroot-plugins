@@ -553,6 +553,7 @@ int main(int argc, char** argv) {
           std::printf(" %d,%d %dx%d", b.x, b.y, b.width, b.height);
         }
         switch (widget.kind) {
+          case Kind::player: break;
           case Kind::clock: std::printf(" %s", widget.time_format.c_str()); break;
           case Kind::weather: std::printf(" %s", widget.location.c_str()); break;
           case Kind::visualizer: std::printf(" %d", widget.visualizer.bar_count); break;

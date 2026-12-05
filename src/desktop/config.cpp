@@ -29,6 +29,7 @@ constexpr Package packages[]{
     {"org.plainroot.clock", "clock", "clock", Kind::clock, PLAINROOT_PLUGINS_WIDGET_CLOCK},
     {"org.plainroot.weather", "weather", "forecast", Kind::weather, PLAINROOT_PLUGINS_WIDGET_WEATHER},
     {"org.plainroot.sound-visualizer", "sound-visualizer", "bars", Kind::visualizer, PLAINROOT_PLUGINS_WIDGET_VISUALIZER},
+    {"org.plainroot.player", "player", "player", Kind::player, PLAINROOT_PLUGINS_WIDGET_PLAYER},
 };
 
 fs::path distributed_data() {
@@ -160,6 +161,12 @@ void load_manifest(const fs::path& package, std::string_view id, std::string_vie
   const auto view = root.get("widgets").get(widget_name);
   if (view.type() != PLAINROOT_CONFIG_VALUE_OBJECT)
     throw std::runtime_error("unknown plugin widget: " + std::string(id) + "/" + std::string(widget_name));
+  widget.package = manifest.parent_path();
+  if (!external && id == "org.plainroot.player") {
+    if (view.get("runtime").string() != "native")
+      throw std::runtime_error("invalid native Player manifest: " + manifest.string());
+    return;
+  }
   const auto service_name = view.get("service").string();
   const auto service = root.get("services").get(service_name);
   if (service_name.empty() || service.type() != PLAINROOT_CONFIG_VALUE_OBJECT)
@@ -260,9 +267,24 @@ static void read_settings(Widget& widget, const json_t* settings) {
       widget.latitude = coordinate(settings, "latitude", 90.0);
       widget.longitude = coordinate(settings, "longitude", 180.0);
       break;
+    case Kind::player:
     case Kind::visualizer: {
       VisualizerOptions options;
-      options.bar_count = integer(settings, "bar_count", 1, 1024);
+      options.bar_count = widget.kind == Kind::player && !json_object_get(settings, "bar_count")
+          ? 24 : integer(settings, "bar_count", 1, 1024);
+      if (widget.kind == Kind::player) {
+        auto& player = widget.player;
+        if (json_object_get(settings, "background")) player.background = read_option(settings, "background", player_backgrounds);
+        if (json_object_get(settings, "visualizer")) player.visualizer = read_option(settings, "visualizer", player_visualizers);
+        if (json_object_get(settings, "sample_count")) player.sample_count = integer(settings, "sample_count", 2, 2048);
+        if (json_object_get(settings, "visualizer_width")) player.visualizer_width = integer(settings, "visualizer_width", 0, 4096);
+        if (json_object_get(settings, "visualizer_height")) player.visualizer_height = integer(settings, "visualizer_height", 0, 512);
+        if (json_object_get(settings, "background_color")) {
+          player.background_color = field(settings, "background_color");
+          if (!valid_rgb_color(player.background_color))
+            throw std::runtime_error("background_color must be a #RRGGBB color");
+        }
+      }
       if (json_object_get(settings, "view"))
         options.view = static_cast<VisualizerView>(read_option(settings, "view", visualizer_views));
       if (const auto* source = json_object_get(settings, "source")) {
@@ -300,6 +322,7 @@ static std::vector<Widget> parse_widgets(json_t* root) {
   std::vector<Widget> widgets;
   std::set<std::string> ids;
   bool visualizer_added = false;
+  bool player_added = false;
   for (size_t i = 0; i < json_array_size(entries); ++i) {
     auto* entry = json_array_get(entries, i);
     const auto plugin = field(entry, "plugin");
@@ -331,6 +354,10 @@ static std::vector<Widget> parse_widgets(json_t* root) {
     if (widget.kind == Kind::visualizer) {
       if (visualizer_added) throw std::runtime_error("only one visualizer instance is supported");
       visualizer_added = true;
+    }
+    if (widget.kind == Kind::player) {
+      if (player_added) throw std::runtime_error("only one Player widget is supported");
+      player_added = true;
     }
     read_settings(widget, json_object_get(entry, "settings"));
     const auto path = external ? external_package(plugin) : package_root() / package->directory;
@@ -368,6 +395,7 @@ Bounds minimum_bounds(const Widget& widget) {
   switch (widget.kind) {
     case Kind::clock: return {0, 0, 160, 96};
     case Kind::weather: return {0, 0, 96, 96};
+    case Kind::player: return {0, 0, 160, 48};
     case Kind::visualizer: return {0, 0, widget.visualizer.view == VisualizerView::bars
         ? std::min(widget.visualizer.bar_count * 5, 342) : 32, 32};
   }
@@ -440,11 +468,12 @@ WidgetAddition prepare_widget(const std::string& revision, uint32_t type, const 
   for (size_t i = 0; i < count; ++i) {
     auto* item = json_array_get(entries, i);
     ids.insert(field(item, "id"));
-    if (type == PLAINROOT_PLUGINS_WIDGET_VISUALIZER && matches(item)) entry = item;
+    if ((type == PLAINROOT_PLUGINS_WIDGET_VISUALIZER || type == PLAINROOT_PLUGINS_WIDGET_PLAYER) && matches(item)) entry = item;
   }
   if (!entry) {
     if (count >= max_widgets) throw std::runtime_error("the desktop already has 16 widget instances");
-    const auto preset = parse_layout(read_layout(preset_config()));
+    const auto preset = parse_layout(read_layout(type == PLAINROOT_PLUGINS_WIDGET_PLAYER
+        ? package_root() / "player/desktop.json" : preset_config()));
     auto* defaults = json_object_get(preset.get(), "widgets");
     size_t i;
     json_t* item;
@@ -542,10 +571,21 @@ bool save_settings(const fs::path& source, const fs::path& destination,
         if (widget.location_id) set("location_id", json_integer(widget.location_id));
         else json_object_del(settings, "location_id");
         break;
+      case Kind::player:
       case Kind::visualizer: {
         const auto& visualizer = widget.visualizer;
         values.reset(json_pack("{s:i}", "bar_count", visualizer.bar_count));
         if (!values) break;
+        if (widget.kind == Kind::player) {
+          const auto& player = widget.player;
+          set("background", json_string(player_backgrounds.at(player.background).data()));
+          set("visualizer", json_string(player_visualizers.at(player.visualizer).data()));
+          set("sample_count", json_integer(player.sample_count));
+          set("visualizer_width", json_integer(player.visualizer_width));
+          set("visualizer_height", json_integer(player.visualizer_height));
+          if (player.background_color.empty()) json_object_del(settings, "background_color");
+          else set("background_color", json_string(player.background_color.c_str()));
+        }
         for (const char* key : {"view", "source", "gain", "accent_color", "stroke_width", "opacity_percent"})
           json_object_del(settings, key);
         if (visualizer.view != VisualizerView::bars)

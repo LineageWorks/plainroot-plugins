@@ -40,7 +40,7 @@ class SettingsDialog final {
   bool choice(plainroot_ui_widget* form, size_t index, std::string_view label,
               std::initializer_list<std::string_view> items, size_t selected);
   bool add_clock_format(plainroot_ui_widget* form, const Widget& widget);
-  bool add_visualizer_fields(plainroot_ui_widget* form, const VisualizerOptions& options);
+  bool add_visualizer_fields(plainroot_ui_widget* form, const VisualizerOptions& options, bool player);
   bool add_audio_source(std::optional<VisualizerSource> source, std::string_view name);
   void discover_audio_sources();
   void append_audio_sources(const plainroot_audio_source_list* sources);
@@ -61,7 +61,7 @@ class SettingsDialog final {
   plainroot_ui_widget* root_ = nullptr;
   plainroot_ui_widget* error_ = nullptr;
   plainroot_ui_widget* initial_focus_ = nullptr;
-  std::array<Field, 8> fields_{};
+  std::array<Field, 13> fields_{};
   plainroot_ui_widget* source_menu_ = nullptr;
   std::vector<AudioSourceOption> audio_sources_;
   size_t selected_source_ = 0;

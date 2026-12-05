@@ -1,8 +1,8 @@
 # plainroot-plugins
 
-`plainroot-pluginsd` launches the bundled Clock, Weather, and Sound Visualizer
-widgets in a Wayland session with layer-shell support. Each package registers
-its Lua service and widget in `plugin.lua`. Clock instances share a worker
+`plainroot-pluginsd` launches the bundled Clock, Weather, Player, and Sound Visualizer
+widgets in a Wayland session with layer-shell support. Packages register
+widgets in `plugin.lua`. Player uses native media controls. Clock instances share a worker
 and timer. The timer wakes each minute, or each second while a visible clock
 displays seconds. Weather and the audio visualizer use separate rendering
 workers.
@@ -188,6 +188,29 @@ drag or resize widgets in the exposed desktop area below open windows.
 Each completed edit saves automatically. The packaged preset creates a user
 configuration on the first edit. With `--config FILE`, the host updates that
 file. An edit converts that instance's legacy pixel bounds to percentages.
+
+## Player
+
+Choose **Player** in the panel's **Widget settings** to add the Now Playing
+widget. It discovers MPRIS players on the session bus and follows a playing
+source automatically. At larger sizes, the media-source menu lets you keep
+a particular player selected while it is available. Playback, seeking,
+volume, shuffle, and repeat controls depend on player capabilities. Live
+streams and other items with an unknown duration have no seek bar.
+[MPRIS Player interface](https://specifications.freedesktop.org/mpris/latest/Player_Interface.html)
+
+The compact widget keeps the transport controls. Wider layouts add track
+details and cover art, and tall layouts can give the cover its own row.
+Player settings offer theme color, transparency, a custom solid color, a
+blurred cover, or cover-derived accents. A neutral album placeholder appears
+until artwork is available. [Player artwork credits](packages/player/CREDITS.md)
+
+The optional sound visualizer uses the standalone widget's Bars, Wave, Wave
+Line, and Spectrum Waves views. It can sit inline, below the metadata, or
+expand into the available space. The widget uses the default output mix
+unless you select an audio source in settings. The audio capture is separate
+from MPRIS player selection. Use Player settings to adjust density, spectrum
+sample count, dimensions, gain, accent, stroke width, and opacity.
 
 ## Standalone sound visualizer
 

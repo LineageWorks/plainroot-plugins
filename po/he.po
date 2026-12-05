@@ -434,3 +434,135 @@ msgstr "הצגת שניות"
 
 msgid "Follow time of day"
 msgstr "לפי השעה ביום"
+
+msgid "Automatic"
+msgstr "אוטומטי"
+
+msgid "Below metadata"
+msgstr "מתחת לפרטי הרצועה"
+
+msgid "Blurred cover"
+msgstr "עטיפה מטושטשת"
+
+msgid "Could not control playback."
+msgstr "לא ניתן לשלוט בניגון."
+
+msgid "Cover accent"
+msgstr "צבע הדגשה מהעטיפה"
+
+msgid "Enter a whole number from 0 to 4096."
+msgstr "יש להזין מספר שלם מ־0 עד 4096."
+
+msgid "Enter a whole number from 0 to 512."
+msgstr "יש להזין מספר שלם מ־0 עד 512."
+
+msgid "Enter a whole number from 2 to 2048."
+msgstr "יש להזין מספר שלם מ־2 עד 2048."
+
+msgid "Expanded"
+msgstr "מורחב"
+
+msgid "From 0 to 10. Leave blank for default gain."
+msgstr "מ־0 עד 10. שדה ריק משתמש בהגבר ברירת המחדל."
+
+msgid "Inline"
+msgstr "באותה שורה"
+
+msgid "Media source"
+msgstr "מקור מדיה"
+
+msgid "Mute"
+msgstr "השתקה"
+
+msgid "Next"
+msgstr "הבא"
+
+msgid "No active player"
+msgstr "אין נגן פעיל"
+
+msgid "Now playing"
+msgstr "מתנגן כעת"
+
+msgid "Pause"
+msgstr "השהה"
+
+msgid "Paused"
+msgstr "מושהה"
+
+msgid "Play"
+msgstr "נגן"
+
+msgid "Player"
+msgstr "נגן"
+
+msgid "Player background"
+msgstr "רקע הנגן"
+
+msgid "Player settings"
+msgstr "הגדרות הנגן"
+
+msgid "Previous"
+msgstr "הקודם"
+
+msgid "Repeat"
+msgstr "חזרה"
+
+msgid "Repeat track"
+msgstr "חזרה על הרצועה"
+
+msgid "Seek"
+msgstr "מיקום הניגון"
+
+msgid "Shuffle"
+msgstr "ערבוב"
+
+msgid "Sound visualizer · Audio input"
+msgstr "המחשת צליל · קלט שמע"
+
+msgid "Sound visualizer · Default output mix"
+msgstr "המחשת צליל · תמהיל הפלט כברירת מחדל"
+
+msgid "Sound visualizer · Selected output mix"
+msgstr "המחשת צליל · תמהיל הפלט שנבחר"
+
+msgid "Spectrum sample count"
+msgstr "מספר דגימות הספקטרום"
+
+msgid "Stop"
+msgstr "עצור"
+
+msgid "Stopped"
+msgstr "נעצר"
+
+msgid "System"
+msgstr "מערכת"
+
+msgid "Transparent"
+msgstr "שקוף"
+
+msgid "Turn repeat off"
+msgstr "כיבוי חזרה"
+
+msgid "Turn shuffle off"
+msgstr "כיבוי ניגון אקראי"
+
+msgid "Unmute"
+msgstr "ביטול השתקה"
+
+msgid "Use 0 for automatic sizing."
+msgstr "0 לבחירת גודל אוטומטית."
+
+msgid "Visualizer height (px)"
+msgstr "גובה המחשת הצליל (פיקסלים)"
+
+msgid "Visualizer placement"
+msgstr "מיקום המחשת הצליל"
+
+msgid "Visualizer width (px)"
+msgstr "רוחב המחשת הצליל (פיקסלים)"
+
+msgid "Volume"
+msgstr "עוצמת קול"
+
+msgid "Unknown duration"
+msgstr "משך לא ידוע"

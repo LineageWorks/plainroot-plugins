@@ -434,3 +434,135 @@ msgstr "إظهار الثواني"
 
 msgid "Follow time of day"
 msgstr "حسب وقت اليوم"
+
+msgid "Automatic"
+msgstr "تلقائي"
+
+msgid "Below metadata"
+msgstr "أسفل معلومات المقطع"
+
+msgid "Blurred cover"
+msgstr "غلاف ضبابي"
+
+msgid "Could not control playback."
+msgstr "تعذّر التحكم في التشغيل."
+
+msgid "Cover accent"
+msgstr "لون تمييز من الغلاف"
+
+msgid "Enter a whole number from 0 to 4096."
+msgstr "أدخل عددًا صحيحًا من 0 إلى 4096."
+
+msgid "Enter a whole number from 0 to 512."
+msgstr "أدخل عددًا صحيحًا من 0 إلى 512."
+
+msgid "Enter a whole number from 2 to 2048."
+msgstr "أدخل عددًا صحيحًا من 2 إلى 2048."
+
+msgid "Expanded"
+msgstr "موسّع"
+
+msgid "From 0 to 10. Leave blank for default gain."
+msgstr "من 0 إلى 10. اتركه فارغًا لاستخدام الكسب الافتراضي."
+
+msgid "Inline"
+msgstr "ضمن السطر"
+
+msgid "Media source"
+msgstr "مصدر الوسائط"
+
+msgid "Mute"
+msgstr "كتم الصوت"
+
+msgid "Next"
+msgstr "التالي"
+
+msgid "No active player"
+msgstr "لا يوجد مشغّل نشط"
+
+msgid "Now playing"
+msgstr "قيد التشغيل"
+
+msgid "Pause"
+msgstr "إيقاف مؤقت"
+
+msgid "Paused"
+msgstr "متوقف مؤقتًا"
+
+msgid "Play"
+msgstr "تشغيل"
+
+msgid "Player"
+msgstr "المشغّل"
+
+msgid "Player background"
+msgstr "خلفية المشغّل"
+
+msgid "Player settings"
+msgstr "إعدادات المشغّل"
+
+msgid "Previous"
+msgstr "السابق"
+
+msgid "Repeat"
+msgstr "تكرار"
+
+msgid "Repeat track"
+msgstr "تكرار المقطع"
+
+msgid "Seek"
+msgstr "موضع التشغيل"
+
+msgid "Shuffle"
+msgstr "تشغيل عشوائي"
+
+msgid "Sound visualizer · Audio input"
+msgstr "مؤثرات الصوت المرئية · مدخل الصوت"
+
+msgid "Sound visualizer · Default output mix"
+msgstr "مؤثرات الصوت المرئية · مزيج المخرج الافتراضي"
+
+msgid "Sound visualizer · Selected output mix"
+msgstr "مؤثرات الصوت المرئية · مزيج المخرج المحدد"
+
+msgid "Spectrum sample count"
+msgstr "عدد عينات الطيف"
+
+msgid "Stop"
+msgstr "إيقاف"
+
+msgid "Stopped"
+msgstr "متوقف"
+
+msgid "System"
+msgstr "النظام"
+
+msgid "Transparent"
+msgstr "شفاف"
+
+msgid "Turn repeat off"
+msgstr "إيقاف التكرار"
+
+msgid "Turn shuffle off"
+msgstr "إيقاف التشغيل العشوائي"
+
+msgid "Unmute"
+msgstr "إلغاء كتم الصوت"
+
+msgid "Use 0 for automatic sizing."
+msgstr "استخدم 0 لاختيار الحجم تلقائيًا."
+
+msgid "Visualizer height (px)"
+msgstr "ارتفاع المؤثرات المرئية (بكسل)"
+
+msgid "Visualizer placement"
+msgstr "موضع مؤثرات الصوت المرئية"
+
+msgid "Visualizer width (px)"
+msgstr "عرض المؤثرات المرئية (بكسل)"
+
+msgid "Volume"
+msgstr "مستوى الصوت"
+
+msgid "Unknown duration"
+msgstr "المدة غير معروفة"

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "widgets": [{
+    "id": "player",
+    "plugin": "org.plainroot.player",
+    "widget": "player",
+    "output": "default",
+    "bounds": { "x": 0, "y": 0, "width": 480, "height": 136 },
+    "settings": { "bar_count": 24 }
+  }]
+}

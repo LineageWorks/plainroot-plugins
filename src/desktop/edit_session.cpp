@@ -190,6 +190,7 @@ void EditSession::configure(const Widget& settings) {
   updated.latitude = settings.latitude;
   updated.longitude = settings.longitude;
   updated.visualizer = settings.visualizer;
+  updated.player = settings.player;
   auto saved_path = destination_;
   auto pending = reconfigured_;
   auto selected = widget->id;

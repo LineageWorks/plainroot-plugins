@@ -26,6 +26,7 @@ bool add(plainroot_ui_widget* parent, plainroot_ui_widget* child) {
 const char* title(Kind kind) {
   switch (kind) {
     case Kind::clock: return tr("Clock settings");
+    case Kind::player: return tr("Player settings");
     case Kind::weather: return tr("Weather settings");
     case Kind::visualizer: return tr("Sound visualizer settings");
   }
@@ -102,7 +103,7 @@ void SettingsDialog::show(plainroot_ui_context* context, plainroot_toolkit_windo
     save_ = std::move(save);
     plainroot_ui_modal_options_v1 options{sizeof(options), 1, 0, 400, 0};
     if (build(widget)) {
-      if (widget.kind == Kind::visualizer) discover_audio_sources();
+      if (widget.kind == Kind::visualizer || widget.kind == Kind::player) discover_audio_sources();
       if (plainroot_ui_context_show_modal_v1(context_, root_, &options,
           [](void* data, uint32_t) { static_cast<SettingsDialog*>(data)->reset(); }, this) ==
               PLAINROOT_UI_RESULT_OK) {
@@ -152,8 +153,22 @@ bool SettingsDialog::build(const Widget& widget) {
     case Kind::weather:
       if (!add_location_field(form, widget)) return false;
       break;
+    case Kind::player:
+      if (!choice(form, 7, tr("Player background"), {tr("System"), tr("Transparent"), tr("Solid"),
+                   tr("Blurred cover"), tr("Cover accent")}, widget.player.background) ||
+          !add_field(form, 8, tr("Background color"), widget.player.background_color, 7, true,
+                     tr("#RRGGBB or blank for theme color.")) ||
+          !choice(form, 9, tr("Visualizer placement"), {tr("Off"), tr("Inline"), tr("Below metadata"),
+                   tr("Expanded")}, widget.player.visualizer) ||
+          !add_field(form, 10, tr("Spectrum sample count"), std::to_string(widget.player.sample_count), 4, true,
+                     tr("Enter a whole number from 2 to 2048.")) ||
+          !add_field(form, 11, tr("Visualizer width (px)"), std::to_string(widget.player.visualizer_width), 4, true,
+                     tr("Use 0 for automatic sizing.")) ||
+          !add_field(form, 12, tr("Visualizer height (px)"), std::to_string(widget.player.visualizer_height), 3, true,
+                     tr("Use 0 for automatic sizing."))) return false;
+      [[fallthrough]];
     case Kind::visualizer:
-      if (!add_visualizer_fields(form, widget.visualizer)) return false;
+      if (!add_visualizer_fields(form, widget.visualizer, widget.kind == Kind::player)) return false;
       break;
   }
 
@@ -299,7 +314,7 @@ void SettingsDialog::select_place(const WeatherPlace& place) {
   location_changed();
 }
 
-bool SettingsDialog::add_visualizer_fields(plainroot_ui_widget* form, const VisualizerOptions& options) {
+bool SettingsDialog::add_visualizer_fields(plainroot_ui_widget* form, const VisualizerOptions& options, bool player) {
   const auto dropdown = [&](size_t index, std::string_view name, plainroot_ui_value_changed_fn changed) {
     auto* group = plainroot_ui_form_field_create_v1(context_, name.data(), name.size(), nullptr, 0, 4, 0);
     if (!add(form, group)) return false;
@@ -333,9 +348,9 @@ bool SettingsDialog::add_visualizer_fields(plainroot_ui_widget* form, const Visu
       !add_field(form, density_field, tr("Bars or frequency bins"), std::to_string(options.bar_count), 4, true,
                  tr("Spectrum Waves uses 2 to 256 frequency bins.")) ||
       !add_field(form, gain_field, tr("Gain"), options.gain ? std::format("{}", *options.gain) : "", 24, true,
-                 tr("From 0 to 10. Leave blank to use session gain.")) ||
+                 player ? tr("From 0 to 10. Leave blank for default gain.") : tr("From 0 to 10. Leave blank to use session gain.")) ||
       !add_field(form, accent_field, tr("Accent color"), options.accent_color, 7, true,
-                 tr("Use #RRGGBB or leave blank to use the session accent.")) ||
+                 player ? tr("#RRGGBB or blank for theme color.") : tr("Use #RRGGBB or leave blank to use the session accent.")) ||
       !add_field(form, stroke_field, tr("Stroke width (px)"),
                  options.stroke_width ? std::format("{}", *options.stroke_width) : "", 24, true,
                  tr("1–32 px. Leave blank for automatic width.")) ||
@@ -351,13 +366,13 @@ bool SettingsDialog::add_visualizer_fields(plainroot_ui_widget* form, const Visu
             context_, name.data(), name.size(), static_cast<int32_t>(index), 0))) return false;
   }
   selected_source_ = options.source ? (options.source->kind == 0 ? 1 : 2) : 0;
-  if (!add_audio_source(std::nullopt, tr("Session audio source")) ||
+  if (!add_audio_source(std::nullopt, player ? tr("Automatic") : tr("Session audio source")) ||
       !add_audio_source(VisualizerSource{}, tr("Default output audio"))) return false;
   if (selected_source_ == 2 && !add_audio_source(options.source, options.source->node)) return false;
   select_audio_source(audio_sources_[selected_source_].item);
   if (plainroot_ui_dropdown_set_value_v1(view_input, static_cast<int32_t>(options.view)) != PLAINROOT_UI_RESULT_OK)
     return false;
-  initial_focus_ = view_input;
+  initial_focus_ = player ? fields_[7].input : view_input;
   update_visualizer_fields();
   return true;
 }
@@ -544,7 +559,27 @@ bool SettingsDialog::read(Widget& widget) {
       widget.weather_units = {*temp, *wind, *time};
       return true;
     }
+    case Kind::player:
     case Kind::visualizer: {
+      if (widget.kind == Kind::player) {
+        auto& player = widget.player;
+        const auto background = selection(fields_[7].input);
+        const auto placement = selection(fields_[9].input);
+        if (!background || !placement) return false;
+        const auto color = text(fields_[8].input);
+        if (!validate(8, color.empty() || valid_rgb_color(color) ? nullptr :
+            tr("Enter a color in #RRGGBB format."))) return focus_invalid(8);
+        const auto samples = number<int>(text(fields_[10].input));
+        const auto width = number<int>(text(fields_[11].input));
+        const auto height = number<int>(text(fields_[12].input));
+        if (!validate(10, samples && *samples >= 2 && *samples <= 2048 ? nullptr :
+            tr("Enter a whole number from 2 to 2048."))) return focus_invalid(10);
+        if (!validate(11, width && *width >= 0 && *width <= 4096 ? nullptr :
+            tr("Enter a whole number from 0 to 4096."))) return focus_invalid(11);
+        if (!validate(12, height && *height >= 0 && *height <= 512 ? nullptr :
+            tr("Enter a whole number from 0 to 512."))) return focus_invalid(12);
+        player = {*background, *placement, std::string(color), *samples, *width, *height};
+      }
       const auto view = selection(fields_[view_field].input);
       if (!view || *view >= visualizer_views.size() || selected_source_ >= audio_sources_.size()) return false;
       auto& options = widget.visualizer;

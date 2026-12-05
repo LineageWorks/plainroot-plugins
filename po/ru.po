@@ -434,3 +434,135 @@ msgstr "Показывать секунды"
 
 msgid "Follow time of day"
 msgstr "По времени суток"
+
+msgid "Automatic"
+msgstr "Автоматически"
+
+msgid "Below metadata"
+msgstr "Под сведениями о треке"
+
+msgid "Blurred cover"
+msgstr "Размытая обложка"
+
+msgid "Could not control playback."
+msgstr "Не удалось управлять воспроизведением."
+
+msgid "Cover accent"
+msgstr "Акцент обложки"
+
+msgid "Enter a whole number from 0 to 4096."
+msgstr "Введите целое число от 0 до 4096."
+
+msgid "Enter a whole number from 0 to 512."
+msgstr "Введите целое число от 0 до 512."
+
+msgid "Enter a whole number from 2 to 2048."
+msgstr "Введите целое число от 2 до 2048."
+
+msgid "Expanded"
+msgstr "Развёрнутый"
+
+msgid "From 0 to 10. Leave blank for default gain."
+msgstr "От 0 до 10. Оставьте пустым для усиления по умолчанию."
+
+msgid "Inline"
+msgstr "В строке"
+
+msgid "Media source"
+msgstr "Источник медиа"
+
+msgid "Mute"
+msgstr "Без звука"
+
+msgid "Next"
+msgstr "Следующий"
+
+msgid "No active player"
+msgstr "Нет активного проигрывателя"
+
+msgid "Now playing"
+msgstr "Сейчас играет"
+
+msgid "Pause"
+msgstr "Пауза"
+
+msgid "Paused"
+msgstr "Приостановлено"
+
+msgid "Play"
+msgstr "Воспроизвести"
+
+msgid "Player"
+msgstr "Проигрыватель"
+
+msgid "Player background"
+msgstr "Фон проигрывателя"
+
+msgid "Player settings"
+msgstr "Настройки проигрывателя"
+
+msgid "Previous"
+msgstr "Предыдущий"
+
+msgid "Repeat"
+msgstr "Повтор"
+
+msgid "Repeat track"
+msgstr "Повторить трек"
+
+msgid "Seek"
+msgstr "Позиция воспроизведения"
+
+msgid "Shuffle"
+msgstr "Случайный порядок"
+
+msgid "Sound visualizer · Audio input"
+msgstr "Визуализатор звука · Аудиовход"
+
+msgid "Sound visualizer · Default output mix"
+msgstr "Визуализатор звука · Микс выхода по умолчанию"
+
+msgid "Sound visualizer · Selected output mix"
+msgstr "Визуализатор звука · Микс выбранного выхода"
+
+msgid "Spectrum sample count"
+msgstr "Число отсчётов спектра"
+
+msgid "Stop"
+msgstr "Остановить"
+
+msgid "Stopped"
+msgstr "Остановлено"
+
+msgid "System"
+msgstr "Системный"
+
+msgid "Transparent"
+msgstr "Прозрачный"
+
+msgid "Turn repeat off"
+msgstr "Выключить повтор"
+
+msgid "Turn shuffle off"
+msgstr "Выключить перемешивание"
+
+msgid "Unmute"
+msgstr "Включить звук"
+
+msgid "Use 0 for automatic sizing."
+msgstr "0 включает автоматический размер."
+
+msgid "Visualizer height (px)"
+msgstr "Высота визуализатора (пкс)"
+
+msgid "Visualizer placement"
+msgstr "Расположение визуализатора"
+
+msgid "Visualizer width (px)"
+msgstr "Ширина визуализатора (пкс)"
+
+msgid "Volume"
+msgstr "Громкость"
+
+msgid "Unknown duration"
+msgstr "Длительность неизвестна"

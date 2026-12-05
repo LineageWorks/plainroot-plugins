@@ -1,4 +1,4 @@
-#include "plugin_api.h"
+#include "sound_visualizer_embed.h"
 
 #include <plainroot/audio_visualizer/visualizer.h>
 #include <plainroot/audio/audio.h>
@@ -411,27 +411,24 @@ static void update_view(void* plugin_instance, void* view_instance,
   (void)frame;
 }
 
-static int render_view(void* plugin_instance, void* view_instance,
-                       const plainroot_plugin_render_context_v1* context) {
-  struct visualizer_state* state = plugin_instance;
-  struct visualizer_view* view = view_instance;
-  if (view != NULL && view->surface_handle == NULL) return 1;
-  if (state == NULL || view == NULL || context == NULL || context->frame == NULL ||
-      context->emit == NULL || state->audio_visualizer == NULL)
-    return 1;
+int plainroot_sound_visualizer_render(void* instance, const plainroot_plugin_frame_v1* frame,
+    const plainroot_plugin_host_v1* host, float origin_x, float origin_y,
+    float area_width, float area_height, plainroot_render_command_list_v2* commands) {
+  struct visualizer_state* state = instance;
+  if (state == NULL || frame == NULL || state->audio_visualizer == NULL || commands == NULL) return 0;
   plainroot_canvas_lua_value_v1 bar_values[PLAINROOT_AUDIO_VISUALIZER_MAX_BARS];
   uint32_t bar_count = 0;
   if (!state->waveform_only) {
     double bars[PLAINROOT_AUDIO_VISUALIZER_MAX_BARS];
     const plainroot_audio_visualizer_frame_v1 audio_frame = {
-        sizeof(plainroot_audio_visualizer_frame_v1), context->frame->spectrum,
-        context->frame->spectrum_count, context->frame->spectrum_channels,
-        context->frame->audio_level};
+        sizeof(plainroot_audio_visualizer_frame_v1), frame->spectrum,
+        frame->spectrum_count, frame->spectrum_channels,
+        frame->audio_level};
     if (plainroot_audio_visualizer_process_v1(
             state->audio_visualizer, &audio_frame, bars,
             PLAINROOT_AUDIO_VISUALIZER_MAX_BARS, &bar_count) !=
         PLAINROOT_AUDIO_VISUALIZER_RESULT_OK)
-      return 1;
+      return 0;
     for (uint32_t index = 0; index < bar_count; ++index) {
       bar_values[index] = (plainroot_canvas_lua_value_v1) {
           .struct_size = sizeof(bar_values[index]),
@@ -441,42 +438,21 @@ static int render_view(void* plugin_instance, void* view_instance,
     }
   }
   plainroot_canvas_lua_value_v1 waveform_values[PLAINROOT_AUDIO_WAVEFORM_FRAMES];
-  const uint32_t waveform_count = context->frame->struct_size >=
+  const uint32_t waveform_count = frame->struct_size >=
           offsetof(plainroot_plugin_frame_v1, waveform_frames) +
-              sizeof(context->frame->waveform_frames) &&
-          context->frame->waveform != NULL
-      ? (context->frame->waveform_frames < PLAINROOT_AUDIO_WAVEFORM_FRAMES
-             ? context->frame->waveform_frames
+              sizeof(frame->waveform_frames) &&
+          frame->waveform != NULL
+      ? (frame->waveform_frames < PLAINROOT_AUDIO_WAVEFORM_FRAMES
+             ? frame->waveform_frames
              : PLAINROOT_AUDIO_WAVEFORM_FRAMES)
       : 0;
   for (uint32_t index = 0; index < waveform_count; ++index) {
     waveform_values[index] = (plainroot_canvas_lua_value_v1) {
         .struct_size = sizeof(waveform_values[index]),
         .type = PLAINROOT_CANVAS_LUA_VALUE_NUMBER,
-        .number_value = fminf(1.0F, fmaxf(-1.0F, context->frame->waveform[index] * state->gain)),
+        .number_value = fminf(1.0F, fmaxf(-1.0F, frame->waveform[index] * state->gain)),
     };
   }
-  float area_width = state->width;
-  float area_height = state->height;
-  if (view->output_width > 0)
-    area_width = fminf(area_width, (float)view->output_width);
-  if (view->output_height > 0)
-    area_height = fminf(area_height, (float)view->output_height);
-  const float origin_x = state->centered
-      ? fmaxf(0.0F, ((float)view->output_width - area_width) * 0.5F)
-      : state->x;
-  const float origin_y = state->centered
-      ? fmaxf(0.0F, ((float)view->output_height - area_height) * 0.5F)
-      : state->y;
-  if (view->output_width > 0) {
-    if (origin_x >= (float)view->output_width) return 1;
-    area_width = fminf(area_width, (float)view->output_width - origin_x);
-  }
-  if (view->output_height > 0) {
-    if (origin_y >= (float)view->output_height) return 1;
-    area_height = fminf(area_height, (float)view->output_height - origin_y);
-  }
-  if (area_width <= 0.0F || area_height <= 0.0F) return 1;
   plainroot_canvas_lua_value_v1 bars_field = {0};
   bars_field.struct_size = sizeof(bars_field);
   bars_field.type = PLAINROOT_CANVAS_LUA_VALUE_ARRAY;
@@ -509,20 +485,63 @@ static int render_view(void* plugin_instance, void* view_instance,
   lua_context.area.height = area_height;
   lua_context.area.scale = 1.0F;
   lua_context.theme.struct_size = sizeof(lua_context.theme);
-  set_visualizer_theme(&lua_context, state, view->host);
+  set_visualizer_theme(&lua_context, state, host);
   for (size_t role = 0; role < PLAINROOT_CANVAS_LUA_THEME_COLOR_COUNT; ++role)
     lua_context.theme.colors[role][3] *= state->opacity;
   lua_context.data = data_fields;
   lua_context.data_count = sizeof(data_fields) / sizeof(data_fields[0]);
   if (state->stroke_width == 0.0F) --lua_context.data_count;
-  plainroot_render_command_list_v2* commands =
-      plainroot_render_command_list_v2_create();
-  if (commands == NULL) return 1;
   char error[512] = {0};
-  const int rendered = plainroot_canvas_lua_view_render_v1(
-      state->lua_view, &lua_context, commands, error, sizeof(error)) ==
+  return plainroot_canvas_lua_view_render_v1(state->lua_view, &lua_context, commands, error, sizeof(error)) ==
       PLAINROOT_CANVAS_LUA_RESULT_OK;
-  int success = rendered;
+}
+
+void* plainroot_sound_visualizer_create(const plainroot_plugin_setting_v1* settings, uint32_t count) {
+  void* instance = create_instance(NULL);
+  if (instance && !configure_instance(instance, settings, count)) {
+    destroy_instance(instance);
+    return NULL;
+  }
+  return instance;
+}
+
+void plainroot_sound_visualizer_destroy(void* instance) {
+  destroy_instance(instance);
+}
+
+static int render_view(void* plugin_instance, void* view_instance,
+                       const plainroot_plugin_render_context_v1* context) {
+  struct visualizer_state* state = plugin_instance;
+  struct visualizer_view* view = view_instance;
+  if (view != NULL && view->surface_handle == NULL) return 1;
+  if (state == NULL || view == NULL || context == NULL || context->frame == NULL ||
+      context->emit == NULL || state->audio_visualizer == NULL)
+    return 1;
+  float area_width = state->width;
+  float area_height = state->height;
+  if (view->output_width > 0)
+    area_width = fminf(area_width, (float)view->output_width);
+  if (view->output_height > 0)
+    area_height = fminf(area_height, (float)view->output_height);
+  const float origin_x = state->centered
+      ? fmaxf(0.0F, ((float)view->output_width - area_width) * 0.5F)
+      : state->x;
+  const float origin_y = state->centered
+      ? fmaxf(0.0F, ((float)view->output_height - area_height) * 0.5F)
+      : state->y;
+  if (view->output_width > 0) {
+    if (origin_x >= (float)view->output_width) return 1;
+    area_width = fminf(area_width, (float)view->output_width - origin_x);
+  }
+  if (view->output_height > 0) {
+    if (origin_y >= (float)view->output_height) return 1;
+    area_height = fminf(area_height, (float)view->output_height - origin_y);
+  }
+  if (area_width <= 0.0F || area_height <= 0.0F) return 1;
+  plainroot_render_command_list_v2* commands = plainroot_render_command_list_v2_create();
+  if (commands == NULL) return 1;
+  int success = plainroot_sound_visualizer_render(state, context->frame, view->host,
+      origin_x, origin_y, area_width, area_height, commands);
   for (size_t index = 0; success &&
        index < plainroot_render_command_list_v2_count(commands); ++index) {
     plainroot_render_command_v2 source = {0};
