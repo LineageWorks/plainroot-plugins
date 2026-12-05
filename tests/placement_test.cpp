@@ -68,7 +68,7 @@ int main(int argc, char** argv) {
     auto clock_settings = clock;
     require(clock_settings.clock_appearance == ClockAppearance{}, "legacy clock defaults to digital and theme background");
     clock_settings.time_format = "12h";
-    clock_settings.clock_appearance = ClockAppearance{true, "#4571BA", 0};
+    clock_settings.clock_appearance = ClockAppearance{true, "#4571BA", 0, 7, 2, 3, true};
     require(save_settings(argv[1], configured, settings_revision, clock_settings),
             "editing the preset creates the user's layout");
     require(!save_settings(configured, configured, settings_revision, clock_settings),

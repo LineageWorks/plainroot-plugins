@@ -60,7 +60,7 @@ return {
 
     -- The same theme that supplies the forecast text supplies its contrast scrim.
     local function scrim(alpha) return {surface[1], surface[2], surface[3], alpha} end
-    canvas.rect(0, 0, w, h, {type="linear", points={{0,0},{1,.6}},
+    canvas.rect(0, 0, w, h, {type="linear", points={{ctx.data.rtl and 1 or 0,0},{ctx.data.rtl and 0 or 1,.6}},
       stops={{0,scrim(.79)}, {1,scrim(.64)}}}, radius)
   end
 }

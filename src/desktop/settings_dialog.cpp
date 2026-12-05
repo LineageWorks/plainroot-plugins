@@ -195,6 +195,20 @@ bool SettingsDialog::add_field(plainroot_ui_widget* form, size_t index, std::str
   return true;
 }
 
+bool SettingsDialog::choice(plainroot_ui_widget* form, size_t index, std::string_view label,
+                            std::initializer_list<std::string_view> items, size_t selected) {
+  auto* group = plainroot_ui_form_field_create_v1(context_, label.data(), label.size(), nullptr, 0, 4, 0);
+  if (!add(form, group)) return false;
+  auto* input = plainroot_ui_dropdown_create_v1(context_, label.data(), label.size(), 0, nullptr, nullptr);
+  if (!add(group, input) || plainroot_ui_widget_set_accessible_name_v1(input, label.data(), label.size()) !=
+      PLAINROOT_UI_RESULT_OK) return false;
+  int value = 0;
+  for (const auto item : items)
+    if (!add(input, plainroot_ui_list_box_option_create_v1(context_, item.data(), item.size(), value++, 0))) return false;
+  fields_[index] = {group, input};
+  return plainroot_ui_dropdown_set_value_v1(input, selected) == PLAINROOT_UI_RESULT_OK;
+}
+
 bool SettingsDialog::add_location_field(plainroot_ui_widget* form, const Widget& widget) {
   selected_label_ = widget.location;
   if (!add_field(form, 0, tr("Location"), selected_label_, max_location_bytes, false, tr("Search Open-Meteo by city or postal code."),
@@ -215,24 +229,11 @@ bool SettingsDialog::add_location_field(plainroot_ui_widget* form, const Widget&
   location_status_ = plainroot_ui_label_create_v1(context_, "", 0, PLAINROOT_UI_COLOR_ON_SURFACE_VARIANT_V3, 0);
   if (!add(form, location_status_)) return false;
   show_coordinates();
-  const auto choice = [&](size_t index, std::string_view label, std::initializer_list<std::string_view> items,
-                          size_t selected) {
-    auto* group = plainroot_ui_form_field_create_v1(context_, label.data(), label.size(), nullptr, 0, 4, 0);
-    if (!add(form, group)) return false;
-    auto* input = plainroot_ui_dropdown_create_v1(context_, label.data(), label.size(), 0, nullptr, nullptr);
-    if (!add(group, input) || plainroot_ui_widget_set_accessible_name_v1(input, label.data(), label.size()) !=
-        PLAINROOT_UI_RESULT_OK) return false;
-    int value = 0;
-    for (const auto item : items)
-      if (!add(input, plainroot_ui_list_box_option_create_v1(context_, item.data(), item.size(), value++, 0))) return false;
-    fields_[index] = {group, input};
-    return plainroot_ui_dropdown_set_value_v1(input, selected) == PLAINROOT_UI_RESULT_OK;
-  };
   const auto automatic = tr("Use locale default");
-  return choice(1, tr("Temperature unit"), {automatic, "°C", "°F"}, widget.weather_units.temperature) &&
-      choice(2, tr("Wind speed unit"), {automatic, tr("km/h"), tr("mph"), tr("m/s")}, widget.weather_units.wind) &&
-      choice(3, tr("Time format"), {automatic, tr("12-hour"), tr("24-hour")}, widget.weather_units.time) &&
-      choice(4, tr("Weather animation"), {tr("Off"), tr("Economy (15 fps)"), tr("On (30 fps)")}, widget.weather_animation);
+  return choice(form, 1, tr("Temperature unit"), {automatic, "°C", "°F"}, widget.weather_units.temperature) &&
+      choice(form, 2, tr("Wind speed unit"), {automatic, tr("km/h"), tr("mph"), tr("m/s")}, widget.weather_units.wind) &&
+      choice(form, 3, tr("Time format"), {automatic, tr("12-hour"), tr("24-hour")}, widget.weather_units.time) &&
+      choice(form, 4, tr("Weather animation"), {tr("Off"), tr("Economy (15 fps)"), tr("On (30 fps)")}, widget.weather_animation);
 }
 
 void SettingsDialog::show_coordinates() {
@@ -479,11 +480,20 @@ bool SettingsDialog::add_clock_format(plainroot_ui_widget* form, const Widget& w
             context_, labels[i].data(), labels[i].size(), static_cast<int32_t>(i), 1))) return false;
   }
   fields_[1] = {style_group, faces};
-  return plainroot_ui_button_group_set_value_v1(faces, clock.analog ? 1 : 0) == PLAINROOT_UI_RESULT_OK &&
+  const bool added = plainroot_ui_button_group_set_value_v1(faces, clock.analog ? 1 : 0) == PLAINROOT_UI_RESULT_OK &&
       add_field(form, 2, tr("Background color"), clock.background_color, 7, true,
                 tr("#RRGGBB or blank for theme color.")) &&
       add_field(form, 3, tr("Background opacity (%)"), std::to_string(clock.background_opacity_percent), 3, true,
-                tr("Enter a whole number from 0 to 100."));
+                tr("Enter a whole number from 0 to 100.")) &&
+      choice(form, 4, tr("Analog dial"), {tr("Minimal"), tr("Classic"), tr("Precision"), tr("Outline"), tr("Modern"),
+          tr("Roman"), tr("Industrial"), tr("Railway"), tr("Modern ring"), tr("Minimal dots")}, clock.dial) &&
+      choice(form, 5, tr("Digital digits"), {"DSEG7", tr("Outline"), tr("Solid"), tr("Seven-segment")}, clock.digits) &&
+      choice(form, 6, tr("Background illustration"), {tr("None"), tr("Sunrise"), tr("Daylight"), tr("Sunset"), tr("Night")}, clock.background);
+  if (!added) return false;
+  const std::string_view seconds = tr("Show seconds");
+  auto* toggle = plainroot_ui_switch_create_v1(context_, seconds.data(), seconds.size(), clock.seconds, 0, nullptr, nullptr);
+  fields_[7] = {nullptr, toggle};
+  return add(form, toggle);
 }
 
 bool SettingsDialog::read(Widget& widget) {
@@ -515,7 +525,11 @@ bool SettingsDialog::read(Widget& widget) {
         const auto opacity = number<int>(text(fields_[3].input));
         if (!validate(3, opacity && *opacity >= 0 && *opacity <= 100
             ? nullptr : tr("Enter a whole number from 0 to 100."))) return focus_invalid(3);
-        widget.clock_appearance = ClockAppearance{value == 1, std::string(color), *opacity};
+        const auto dial = selection(fields_[4].input), digits = selection(fields_[5].input), background = selection(fields_[6].input);
+        uint32_t seconds{};
+        if (!dial || !digits || !background ||
+            plainroot_ui_switch_get_checked_v1(fields_[7].input, &seconds) != PLAINROOT_UI_RESULT_OK) return false;
+        widget.clock_appearance = ClockAppearance{value == 1, std::string(color), *opacity, *dial, *digits, *background, seconds != 0};
       }
       return true;
     }

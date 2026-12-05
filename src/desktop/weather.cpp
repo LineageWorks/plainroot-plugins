@@ -3,6 +3,7 @@
 
 #include <jansson.h>
 #include <unicode/datefmt.h>
+#include <unicode/numberformatter.h>
 #include <unicode/timezone.h>
 #include <unicode/ulocdata.h>
 
@@ -12,6 +13,7 @@
 #include <cstring>
 #include <format>
 #include <memory>
+#include <tuple>
 
 namespace plainroot::plugins::desktop {
 namespace {
@@ -51,19 +53,21 @@ ForecastDay decode_day(const json_t* daily, size_t i) {
   return {low, high, number(value("precipitation_probability_max"), 0, 100, -1), low != -999 && high != -999};
 }
 
-std::string digits(double v) {
-  char buf[64];
-  size_t length{};
-  if (plainroot_i18n_format_number_for_tag_v1(nullptr, v, 1, 0, 0, 0, buf, sizeof(buf), &length) ==
-      PLAINROOT_I18N_RESULT_OK) return std::string(buf, length);
-  return std::format("{:.0f}", v);
-}
-
 template<class... Args>
 std::string message(const char* pattern, const Args&... args) {
-  char buf[256]{};
-  std::snprintf(buf, sizeof(buf), pattern, args.c_str()...);
-  return buf;
+  const bool rtl = plainroot_i18n_get_layout_direction_for_tag_v1(plainroot_i18n_language_tag_v1()) ==
+                   PLAINROOT_I18N_LAYOUT_DIRECTION_RTL;
+  // Isolate each formatted measurement or timestamp from its translated sentence.
+  const auto isolate = [rtl](const std::string& value) {
+    return rtl ? std::string("\u2068") + value + "\u2069" : value;
+  };
+  return std::apply([pattern](const auto&... values) {
+    const int size = std::snprintf(nullptr, 0, pattern, values.c_str()...);
+    if (size < 0) return std::string{};
+    std::string result(size, '\0');
+    std::snprintf(result.data(), result.size() + 1, pattern, values.c_str()...);
+    return result;
+  }, std::make_tuple(isolate(args)...));
 }
 }
 
@@ -73,9 +77,11 @@ std::string_view weather_icon(int c, bool night, double wind) {
     case 1: case 2: return night ? "few-clouds-night" : "few-clouds";
     case 3: return "overcast";
     case 45: case 48: return "fog";
-    case 56: case 57: case 66: case 67: return "sleet";
-    case 51: case 53: case 55: case 80: return "showers-scattered";
-    case 61: case 63: case 65: case 81: case 82: return "showers";
+    case 56: case 57: case 66: case 67: return "freezing-rain";
+    case 51: case 61: return "light-rain";
+    case 53: case 55: case 80: return "showers-scattered";
+    case 63: case 81: return "showers";
+    case 65: case 82: return "heavy-rain";
     case 71: case 73: case 75: case 77: case 85: case 86: return "snow";
     case 95: case 96: case 99: return "storm";
     default: return {};
@@ -86,7 +92,7 @@ std::string_view weather_scene(const ForecastSnapshot& f) {
   const auto icon = weather_icon(f.weather_code, f.day == 0);
   if (!f.available || icon.empty()) return "cloudy";
   if (icon == "storm") return "thunderstorm";
-  if (icon == "sleet" || icon.starts_with("showers")) return "rain";
+  if (icon.ends_with("rain") || icon.starts_with("showers")) return "rain";
   if (icon == "snow") return "snow";
   if (icon == "fog") return "fog";
   if (icon == "overcast") return "cloudy";
@@ -151,14 +157,26 @@ Inputs weather_input(const Widget& widget, const ForecastSnapshot& f) {
   const auto system = ulocdata_getMeasurementSystem(locale.getName(), &error);
   const auto& units = widget.weather_units;
   const bool fahrenheit = units.temperature == 2 || (!units.temperature && system == UMS_US);
-  const auto degrees = [&](double c) { return digits(fahrenheit ? c * 1.8 + 32 : c); };
-  const auto temp = [&](double c) { return degrees(c) + "°"; };
+  const auto measure = [&](double value, const icu::MeasureUnit& unit, UNumberUnitWidth width) {
+    UErrorCode status = U_ZERO_ERROR;
+    auto formatted = icu::number::NumberFormatter::withLocale(locale)
+        .unit(unit).unitWidth(width).precision(icu::number::Precision::integer())
+        .formatDouble(value, status).toString(status);
+    std::string result;
+    return U_SUCCESS(status) ? formatted.toUTF8String(result) : std::string("—");
+  };
+  const auto percentage = [&](double value) {
+    return measure(value, icu::MeasureUnit::getPercent(), UNUM_UNIT_WIDTH_SHORT);
+  };
+  const auto temp = [&](double c) {
+    return measure(fahrenheit ? c * 1.8 + 32 : c, icu::MeasureUnit::getGenericTemperature(), UNUM_UNIT_WIDTH_NARROW);
+  };
   const auto wind_unit = units.wind ? units.wind : (system == UMS_SI ? 1 : 2);
-  const char* speed_unit = wind_unit == 2 ? tr("mph") : wind_unit == 3 ? tr("m/s") : tr("km/h");
-  const auto daily = [&](const char* pattern, const ForecastDay& d) {
-    auto line = message(pattern, d.available ? temp(d.low) : "—", d.available ? temp(d.high) : "—");
-    if (d.available && d.rain >= 0) line += message(tr(" · %s%% rain"), digits(d.rain));
-    return line;
+  const auto speed_unit = wind_unit == 2 ? icu::MeasureUnit::getMilePerHour() :
+                          wind_unit == 3 ? icu::MeasureUnit::getMeterPerSecond() : icu::MeasureUnit::getKilometerPerHour();
+  const auto daily = [&](const char* pattern, const char* with_rain, const ForecastDay& d) {
+    const auto low = d.available ? temp(d.low) : "—", high = d.available ? temp(d.high) : "—";
+    return d.available && d.rain >= 0 ? message(with_rain, low, high, percentage(d.rain)) : message(pattern, low, high);
   };
   const char* clock = units.time == 1 ? "hm" : units.time == 2 ? "Hm" : "jm";
   const auto time = [&](int64_t t, bool date = false) -> std::string {
@@ -174,15 +192,17 @@ Inputs weather_input(const Widget& widget, const ForecastSnapshot& f) {
     return formatted.toUTF8String(utf8);
   };
   Inputs input{{"location", widget.location == "Nazareth, Israel" ? tr("Nazareth, Israel") : widget.location},
-      {"temperature_display", f.available ? message(fahrenheit ? tr("%s°F") : tr("%s°C"), degrees(f.temperature)) : "—"},
+      {"temperature_display", f.available ? measure(fahrenheit ? f.temperature * 1.8 + 32 : f.temperature,
+          fahrenheit ? icu::MeasureUnit::getFahrenheit() : icu::MeasureUnit::getCelsius(), UNUM_UNIT_WIDTH_SHORT) : "—"},
       {"summary", !f.available ? tr("Offline") : f.stale ? tr("Cached") : ""},
       {"short_temp", f.available ? temp(f.temperature) : "—"},
       {"condition", f.available ? condition(f.weather_code) : tr("Weather unavailable")},
-      {"today", daily(tr("Today  %s / %s"), f.today)}, {"tomorrow", daily(tr("Tomorrow  %s / %s"), f.tomorrow)},
+      {"today", daily(tr("Today  %s / %s"), tr("Today  %s / %s · %s rain"), f.today)},
+      {"tomorrow", daily(tr("Tomorrow  %s / %s"), tr("Tomorrow  %s / %s · %s rain"), f.tomorrow)},
       {"feels", message(tr("Feels like %s"), f.feels_like == -999 ? std::string("—") : temp(f.feels_like))},
-      {"humidity", message(tr("Humidity %s"), f.humidity < 0 ? std::string("—") : digits(f.humidity) + "%")},
+      {"humidity", message(tr("Humidity %s"), f.humidity < 0 ? std::string("—") : percentage(f.humidity))},
       {"wind", message(tr("Wind %s"), f.wind < 0 ? std::string("—") :
-          digits(f.wind * (wind_unit == 2 ? 0.621371 : wind_unit == 3 ? 1 / 3.6 : 1)) + " " + speed_unit)},
+          measure(f.wind * (wind_unit == 2 ? 0.621371 : wind_unit == 3 ? 1 / 3.6 : 1), speed_unit, UNUM_UNIT_WIDTH_SHORT))},
       {"status", f.stale ? tr("Cached forecast") : ""}, {"updated", f.fetched ? message(tr("Updated %s"), time(f.fetched, true)) : ""}};
   if (f.available) input["temperature"] = f.temperature;
   for (size_t i = 0; i < f.hours.size(); ++i) {

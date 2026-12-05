@@ -52,4 +52,7 @@ if __name__ == "__main__":
     parser.add_argument("plainroot_art", type=Path)
     args = parser.parse_args()
     package = Path(__file__).resolve().parents[1] / "packages" / "weather"
-    import_scenes(args.plainroot_art / "plugins" / "weather", package / "scenes")
+    source = args.plainroot_art / "plugins" / "weather"
+    for icon in (package / "icons").glob("weather-*.svg"):
+        shutil.copyfile(source / "icons/scalable/status" / icon.name, icon)
+    import_scenes(source, package / "scenes")

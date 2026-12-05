@@ -1,4 +1,5 @@
 #include "widget.hpp"
+#include "clock_art.hpp"
 
 #include "geocoding.hpp"
 #include "localization.hpp"
@@ -93,11 +94,11 @@ struct Resources {
   plainroot_toolkit_window* window = nullptr;
   int placement_fd = -1;
   plainroot_toolkit_lua_canvas_view* clock_canvas = nullptr;
-  plainroot_ui_widget* clock_panel = nullptr;
   std::optional<WeatherArt> weather_art;
+  ClockArt clock_art;
   bool analog = false;
   uint32_t clock_ink_role = PLAINROOT_UI_COLOR_ON_SURFACE_V3;
-  std::array<plainroot_canvas_lua_value_v1, 4> clock_data{};
+  std::array<plainroot_canvas_lua_value_v1, 6> clock_data{};
   std::array<plainroot_canvas_lua_value_v1, 4> clock_ink{};
 
   ~Resources() {
@@ -111,17 +112,17 @@ struct Resources {
 };
 
 Bindings clock_state(const Widget& widget, Resources& resources, const std::tm& local) {
-  auto bindings = evaluate_service(widget.service_script,
-      {{"hour", local.tm_hour}, {"minute", local.tm_min}, {"time_format", widget.time_format},
-       {"am", tr("AM")}, {"pm", tr("PM")}});
+  Inputs inputs{{"hour", local.tm_hour}, {"minute", local.tm_min}, {"time_format", widget.time_format},
+                {"am", tr("AM")}, {"pm", tr("PM")}};
   if (resources.clock_canvas) {
-    resources.clock_data[2].number_value = resources.analog ? local.tm_hour * 60 + local.tm_min : -1;
-    const auto name = resources.analog ? std::string_view(bindings.at("time")) : std::string_view{};
-    if (plainroot_ui_widget_set_accessible_name_v1(resources.clock_panel, name.empty() ? "" : name.data(),
-            name.size()) != PLAINROOT_UI_RESULT_OK)
-      throw std::runtime_error("unable to set clock accessibility name");
+    const bool seconds = widget.clock_appearance->seconds;
+    auto time = localized_clock_time(local, widget.time_format == "12h", seconds);
+    inputs["localized_time"] = time.text;
+    resources.clock_art.update(std::move(time));
+    resources.clock_data[2].number_value = resources.analog ?
+        local.tm_hour * 60 + local.tm_min + (seconds ? local.tm_sec / 60.0 : 0) : -1;
   }
-  return bindings;
+  return evaluate_service(widget.service_script, inputs);
 }
 
 using Application = std::unique_ptr<plainroot_toolkit_application,
@@ -198,14 +199,13 @@ void set_clock_appearance(Resources& resources, const ClockAppearance& appearanc
   if (plainroot_ui_context_set_style_rules_v1(resources.context, &ink, 1) != PLAINROOT_UI_RESULT_OK)
     throw std::runtime_error("unable to style clock digits");
   resources.clock_data[1].number_value = appearance.background_opacity_percent / 100.0;
-  if (plainroot_ui_widget_set_visible_v1(plainroot_toolkit_lua_view_get_root_v1(resources.view),
-          !appearance.analog) != PLAINROOT_UI_RESULT_OK)
-    throw std::runtime_error("unable to switch clock face");
+  resources.clock_art.configure(appearance);
 }
 
 void attach_clock_canvas(const Widget& widget, Resources& resources, plainroot_ui_widget* panel) {
-  resources.clock_panel = panel;
-  constexpr std::array<std::string_view, 4> keys{"rgb", "opacity", "minutes", "ink"};
+  resources.clock_art.attach(widget.widget_script.parent_path(), resources.context, panel,
+                             plainroot_toolkit_lua_view_get_root_v1(resources.view));
+  constexpr std::array<std::string_view, 6> keys{"rgb", "opacity", "minutes", "ink", "digits", "period"};
   for (size_t i = 0; i < keys.size(); ++i) {
     auto& field = resources.clock_data[i];
     field.struct_size = sizeof(field);
@@ -213,6 +213,7 @@ void attach_clock_canvas(const Widget& widget, Resources& resources, plainroot_u
     field.name = keys[i].data();
     field.name_length = keys[i].size();
   }
+  resources.clock_data[4].type = PLAINROOT_CANVAS_LUA_VALUE_STRING;
   resources.clock_data[3].type = PLAINROOT_CANVAS_LUA_VALUE_ARRAY;
   resources.clock_data[3].children = resources.clock_ink.data();
   resources.clock_data[3].child_count = resources.clock_ink.size();
@@ -220,13 +221,22 @@ void attach_clock_canvas(const Widget& widget, Resources& resources, plainroot_u
     channel.struct_size = sizeof(channel);
     channel.type = PLAINROOT_CANVAS_LUA_VALUE_NUMBER;
   }
-  const auto provide_frame = [](void* data, const plainroot_ui_rect_v1*, const plainroot_ui_theme_v1*,
+  const auto provide_frame = [](void* data, const plainroot_ui_rect_v1*, const plainroot_ui_theme_v1* theme,
                                 plainroot_canvas_lua_context_v1* frame) {
     auto& clock = *static_cast<Resources*>(data);
     float rgba[4]{};
     if (plainroot_ui_context_theme_color_v5(clock.context, clock.clock_ink_role, rgba) != PLAINROOT_UI_RESULT_OK)
       return 0;
     for (size_t i = 0; i < clock.clock_ink.size(); ++i) clock.clock_ink[i].number_value = rgba[i];
+    const auto& digits = clock.clock_art.digits();
+    clock.clock_data[4].string_value = digits.data();
+    clock.clock_data[4].string_length = digits.size();
+    clock.clock_data[5].number_value = clock.clock_art.shows_period() ? 1 : 0;
+    const auto& surface = theme->colors[PLAINROOT_UI_COLOR_SURFACE];
+    const auto rgb = static_cast<int>(clock.clock_data[0].number_value);
+    const bool dark = rgb < 0 ? surface[0]*.213 + surface[1]*.715 + surface[2]*.072 < .5 :
+                      clock.clock_ink_role == PLAINROOT_UI_COLOR_PRIMARY_FIXED_V3;
+    clock.clock_art.provide_frame(*frame, dark);
     frame->data = clock.clock_data.data();
     frame->data_count = clock.clock_data.size();
     return 1;
@@ -262,10 +272,10 @@ void build_view(const Widget& widget, Resources& resources,
                                          &view_options, &resources.view, error.data(), error.size()) !=
       PLAINROOT_TOOLKIT_LUA_RESULT_OK)
     throw std::runtime_error(error.data());
-  if (widget.kind == Kind::weather) {
+  if (widget.kind == Kind::weather || widget.clock_appearance) {
     if (resources.app)
       (void)plainroot_toolkit_application_follow_active_theme_v1(resources.app, resources.context, nullptr, 0);
-    resources.weather_art.emplace().attach(widget, panel);
+    if (widget.kind == Kind::weather) resources.weather_art.emplace().attach(widget, panel);
   }
   if (widget.clock_appearance) attach_clock_canvas(widget, resources, panel);
 }
@@ -401,7 +411,7 @@ struct PlacementWatch {
 
 struct ClockWatch {
   plainroot_toolkit_application* app;
-  std::function<void(const std::tm&)> update;
+  std::function<bool(const std::tm&)> update;
   int timer_fd = -1;
   int timezone_fd = -1;
   Watch timer, timezone;
@@ -415,11 +425,11 @@ struct ClockWatch {
     tzset();
     const auto now = std::time(nullptr);
     const auto local = local_time(now);
-    update(local);
-    itimerspec at_minute{};
-    at_minute.it_value.tv_sec = now + std::max(1, 60 - local.tm_sec);
+    const bool seconds = update(local);
+    itimerspec next{};
+    next.it_value.tv_sec = now + (seconds ? 1 : std::max(1, 60 - local.tm_sec));
     if (timerfd_settime(timer_fd, TFD_TIMER_ABSTIME | TFD_TIMER_CANCEL_ON_SET,
-                        &at_minute, nullptr) != 0)
+                        &next, nullptr) != 0)
       throw std::runtime_error("unable to schedule the next clock update");
   }
 
@@ -530,6 +540,9 @@ void create_surface(const Widget& widget, Resources& resources,
        &resources.window, error.data(), error.size()) != PLAINROOT_TOOLKIT_RESULT_OK)
     throw std::runtime_error(error.data());
 
+  if (widget.clock_appearance && plainroot_toolkit_window_set_ready_callback_v1(resources.window,
+      [](void* data, plainroot_toolkit_window* window) { static_cast<ClockArt*>(data)->ready(window); },
+      &resources.clock_art) != PLAINROOT_TOOLKIT_RESULT_OK) throw std::runtime_error("unable to attach clock artwork");
   if (resources.weather_art) {
     if (plainroot_toolkit_window_set_resize_callback_v1(resources.window, [](void* data, plainroot_toolkit_window*,
             const plainroot_toolkit_window_state_v1* state, const plainroot_ui_rect_v1*) {
@@ -567,7 +580,8 @@ class ClockWindows {
       : app_(app), channel_(channel), layout_(std::move(layout)) {}
   ~ClockWindows() { if (retire_source_ != 0) g_source_remove(retire_source_); }
 
-  void start() {
+  void start(ClockWatch& timer) {
+    timer_ = &timer;
     reconcile();
     if (channel_ >= 0) layout_watch_.attach(channel_, layout_ready, this);
     if (plainroot_toolkit_application_set_outputs_changed_callback_v1(app_,
@@ -577,11 +591,18 @@ class ClockWindows {
       throw std::runtime_error("unable to watch clock outputs");
   }
 
-  void refresh(const std::tm& local) {
+  bool refresh(const std::tm& local) {
+    const int minute = local.tm_hour * 60 + local.tm_min;
+    bool tick_seconds = false;
     for (auto& [id, entry] : windows_) {
       (void)id;
+      const bool seconds = entry->widget.clock_appearance && entry->widget.clock_appearance->seconds;
+      tick_seconds |= seconds;
+      if (!seconds && minute == last_minute_) continue;
       update_bindings(entry->resources, entry->bindings, clock_state(entry->widget, entry->resources, local));
     }
+    last_minute_ = minute;
+    return tick_seconds;
   }
 
  private:
@@ -637,6 +658,7 @@ class ClockWindows {
       fonts_.reset();
       digital_fonts_.reset();
     }
+    if (timer_->timer_fd >= 0) timer_->refresh();
   }
 
   void retire(std::unique_ptr<ClockWindow> entry) {
@@ -685,6 +707,8 @@ class ClockWindows {
   Fonts fonts_{nullptr, plainroot_toolkit_font_set_destroy};
   std::map<std::string, std::unique_ptr<ClockWindow>> windows_;
   std::vector<std::unique_ptr<ClockWindow>> retired_;
+  ClockWatch* timer_{};
+  int last_minute_ = -1;
   Watch layout_watch_;
   guint retire_source_ = 0;
 };
@@ -767,6 +791,7 @@ int run_widget(const Widget& widget, int placement_fd) {
     placement.channel.attach(placement_fd, PlacementWatch::ready, &placement);
   ClockWatch clock{resources.app, [&](const auto& local) {
     update_bindings(resources, initial, clock_state(widget, resources, local));
+    return widget.clock_appearance && widget.clock_appearance->seconds;
   }, -1, -1, {}, {}};
   std::jthread updates;
   if (widget.kind == Kind::clock) clock.start();
@@ -780,9 +805,9 @@ int run_widget(const Widget& widget, int placement_fd) {
 int run_clock_widgets(const std::vector<Widget>& widgets, int placement_fd) {
   auto application = create_application(PLAINROOT_TOOLKIT_APPLICATION_KEEP_ALIVE);
   ClockWindows clocks(application.get(), placement_fd, widgets);
-  clocks.start();
-  ClockWatch timer{application.get(), [&clocks](const auto& local) { clocks.refresh(local); },
+  ClockWatch timer{application.get(), [&clocks](const auto& local) { return clocks.refresh(local); },
                    -1, -1, {}, {}};
+  clocks.start(timer);
   timer.start();
   Error error{};
   const auto result = plainroot_toolkit_application_run_v1(application.get(), error.data(), error.size());

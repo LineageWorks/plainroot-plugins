@@ -78,7 +78,7 @@ desktop_dep = declare_dependency(
 
 desktop_host = executable(
   'plainroot-pluginsd',
-  ['src/desktop/main.cpp', 'src/desktop/widget.cpp', 'src/desktop/weather_art.cpp', 'src/desktop/weather.cpp',
+  ['src/desktop/main.cpp', 'src/desktop/widget.cpp', 'src/desktop/weather_art.cpp', 'src/desktop/clock_art.cpp', 'src/desktop/widget_texture.cpp', 'src/desktop/weather.cpp',
    'src/desktop/geocoding.cpp', 'src/desktop/weather_service.cpp',
    'src/desktop/editor.cpp', 'src/desktop/settings_dialog.cpp', 'src/desktop/edit_session.cpp',
    'src/desktop/hyprland_edit_workspace.cpp', 'src/desktop/daemon_control.cpp'],
@@ -115,7 +115,7 @@ install_data('config/org.plainroot.Weather.desktop', install_dir: get_option('da
 hicolor = get_option('datadir') / 'icons/hicolor/scalable'
 install_data('packages/weather/icons/plainroot-weather.svg', 'icons/plainroot-weather-symbolic.svg', install_dir: hicolor / 'apps')
 foreach condition : ['clear', 'clear-night', 'few-clouds', 'few-clouds-night', 'fog', 'overcast',
-                     'showers', 'showers-scattered', 'sleet', 'snow', 'storm', 'windy']
+                     'light-rain', 'heavy-rain', 'freezing-rain', 'showers', 'showers-scattered', 'sleet', 'snow', 'storm', 'windy']
   filename = 'weather-' + condition + '.svg'
   install_data('packages/weather/icons' / filename, rename: 'plainroot-' + filename, install_dir: hicolor / 'status')
 endforeach

@@ -111,9 +111,9 @@ def main():
             open_gear(0)
             key("right" if rtl else "left", "tab", "left" if rtl else "right", "tab", "tab")
             enter_number("4", "5")
-            key("tab", "tab", "enter")
+            key("tab", "tab", "tab", "tab", "enter", "tab", "tab", "enter")
             wait_for(lambda: settings(0) == {"time_format": "12h", "clock_style": "analog",
-                                             "background_opacity_percent": 45}, "Clock appearance did not save")
+                                             "background_opacity_percent": 45, "show_seconds": True}, "Clock appearance did not save")
             wait_for(lambda: stacked() and screenshot(output).crop(time_area).tobytes() != before_time,
                      "Clock format did not redraw")
             assert pid(clock) == old_clock, "Clock format change restarted its package worker"
@@ -122,7 +122,7 @@ def main():
             click(120, 107)
             key("f2")
             wait_for(lambda: sample_modal_pixel() != desktop, "F2 did not open settings")
-            key("left" if rtl else "right", "tab", "tab", "tab", "tab", "enter")
+            key("left" if rtl else "right", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "enter")
             wait_for(lambda: sample_modal_pixel() == desktop, "Cancel did not close settings")
             assert settings(0)["time_format"] == "12h"
             assert call("GetEditMode") == "(true,)"

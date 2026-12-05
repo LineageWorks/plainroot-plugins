@@ -360,3 +360,74 @@ msgstr "Sparsam (15 Bilder/s)"
 
 msgid "On (30 fps)"
 msgstr "Ein (30 Bilder/s)"
+
+msgid "Analog dial"
+msgstr "Analoges Zifferblatt"
+
+msgid "Minimal"
+msgstr "Schlicht"
+
+msgid "Classic"
+msgstr "Klassisch"
+
+msgid "Precision"
+msgstr "Präzision"
+
+msgid "Outline"
+msgstr "Kontur"
+
+msgid "Modern"
+msgstr "Modern"
+
+msgid "Roman"
+msgstr "Römisch"
+
+msgid "Industrial"
+msgstr "Industriell"
+
+msgid "Railway"
+msgstr "Bahnhofsuhr"
+
+msgid "Modern ring"
+msgstr "Moderner Ring"
+
+msgid "Minimal dots"
+msgstr "Schlichte Punkte"
+
+msgid "Digital digits"
+msgstr "Digitale Ziffern"
+
+msgid "Solid"
+msgstr "Gefüllt"
+
+msgid "Seven-segment"
+msgstr "Sieben-Segment"
+
+msgid "Background illustration"
+msgstr "Hintergrundbild"
+
+msgid "None"
+msgstr "Keines"
+
+msgid "Sunrise"
+msgstr "Sonnenaufgang"
+
+msgid "Daylight"
+msgstr "Tageslicht"
+
+msgid "Sunset"
+msgstr "Sonnenuntergang"
+
+msgid "Night"
+msgstr "Nacht"
+
+#, c-format
+msgid "Today  %s / %s · %s rain"
+msgstr "Heute  %s / %s · %s Regenrisiko"
+
+#, c-format
+msgid "Tomorrow  %s / %s · %s rain"
+msgstr "Morgen  %s / %s · %s Regenrisiko"
+
+msgid "Show seconds"
+msgstr "Sekunden anzeigen"

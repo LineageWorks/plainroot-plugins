@@ -23,8 +23,8 @@ end
 local function days()
   return column({ label("today", "body_medium"), label("tomorrow", "body_medium") })
 end
-local function attribution()
-  return { type = "link", text = { message = "Weather data by Open-Meteo", context = "Weather attribution" },
+local function attribution(compact)
+  return { type = "link", text = compact and "Open-Meteo" or { message = "Weather data by Open-Meteo", context = "Weather attribution" },
            action = "weather.attribution" }
 end
 local function center(child)
@@ -43,10 +43,10 @@ local function footer()
 end
 local function extended()
   return padded(column({
-    row({ column({current(64), days()}, 8, 1),
+    row({ column({current(64)}, 0, 1),
           column({label("feels", "body_medium"), label("humidity", "body_medium"),
                   label("wind", "body_medium")}, 8) }),
-    hours(), footer(), attribution()
+    days(), hours(), footer(), attribution()
   }, 8), 16)
 end
 local function centered(child)
@@ -69,10 +69,10 @@ return {
           current(56), days(), footer(), attribution()
         }, 0), 16) },
       { when = { min_width = 216, min_height = 112 }, view = padded(column({
-          current(48), label("status", "body_small")
+          current(48), row({label("status", "body_small", 1), attribution(true)})
         }), 8) }
     },
     default = centered(column({centered(image("current", 32)), centered(label("short_temp", "title_large")),
-                               centered(label("summary", "body_small"))}))
+                               centered(label("summary", "body_small")), center({type = "label", text = "Open-Meteo", typography = "body_small"})}))
   }
 }

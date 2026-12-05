@@ -1,40 +1,12 @@
 #include "weather_art.hpp"
 
-#include <plainroot/image/image.h>
+#include "widget_texture.hpp"
+#include "localization.hpp"
 #include <glib.h>
 
 #include <algorithm>
-#include <cstdio>
-#include <memory>
 
 namespace plainroot::plugins::desktop {
-namespace {
-bool upload(plainroot_toolkit_window* window, const std::filesystem::path& path,
-            plainroot_render_image_id& id, uint32_t icon_size = 0, double* aspect = nullptr) {
-  plainroot_image_decode_options_v1 options{sizeof(options), icon_size, icon_size};
-  plainroot_image* image = nullptr;
-  char error[256]{};
-  if (plainroot_image_load_file_with_options_v1(path.c_str(), &options, &image, error, sizeof(error)) ==
-      PLAINROOT_IMAGE_RESULT_OK) {
-    std::unique_ptr<plainroot_image, decltype(&plainroot_image_destroy)> owner(image, plainroot_image_destroy);
-    plainroot_image_data_v1 data{};
-    data.struct_size = sizeof(data);
-    if (plainroot_image_get_data_v1(image, &data) == PLAINROOT_IMAGE_RESULT_OK) {
-      plainroot_toolkit_image_data_v1 pixels{sizeof(pixels), data.width, data.height, data.row_stride,
-                                             data.rgba, data.byte_count};
-      const auto result = id ? plainroot_toolkit_window_update_image_v1(window, id, &pixels, error, sizeof(error))
-          : plainroot_toolkit_window_create_image_v1(window, &pixels, &id, error, sizeof(error));
-      if (result == PLAINROOT_TOOLKIT_RESULT_OK) {
-        if (aspect) *aspect = static_cast<double>(data.width) / data.height;
-        return true;
-      }
-    }
-  }
-  std::fprintf(stderr, "plainroot-pluginsd: %s: %s\n", path.c_str(), error);
-  return false;
-}
-}
-
 WeatherArt::~WeatherArt() {
   if (tick_) g_source_remove(tick_);
   plainroot_toolkit_lua_canvas_view_destroy(canvas_);
@@ -50,6 +22,11 @@ void WeatherArt::attach(const Widget& widget, plainroot_ui_widget* panel) {
   data_[1].name = "aspect";
   data_[1].name_length = 6;
   data_[1].type = PLAINROOT_CANVAS_LUA_VALUE_NUMBER;
+  data_[2].struct_size = sizeof(data_[2]);
+  data_[2].name = "rtl";
+  data_[2].name_length = 3;
+  data_[2].type = PLAINROOT_CANVAS_LUA_VALUE_BOOLEAN;
+  data_[2].boolean_value = plainroot_i18n_get_layout_direction_v1() == PLAINROOT_I18N_LAYOUT_DIRECTION_RTL;
   images_[0] = {sizeof(images_[0]), "still", 5, 0};
   images_[1] = {sizeof(images_[1]), "layers", 6, 0};
   update({});
@@ -114,12 +91,12 @@ void WeatherArt::load_scene() {
   const auto scene = package_ / "scenes" / profile_ / weather_scene(forecast_);
   if (scene == loaded_scene_) return;
   loaded_scene_ = scene;
-  has_static_ = upload(window_, scene / "scene.webp", images_[0].image_id, 0, &data_[1].number_value);
+  has_static_ = upload_widget_texture(window_, scene / "scene.webp", images_[0].image_id, 0, 0, &data_[1].number_value);
   // Clear day and clear night have no moving layers in the artwork release.
   std::error_code ignored;
   const auto layers = scene / "layers.png";
   has_layers_ = has_static_ && interval_us_ && std::filesystem::is_regular_file(layers, ignored) &&
-                upload(window_, layers, images_[1].image_id);
+                upload_widget_texture(window_, layers, images_[1].image_id);
 }
 
 void WeatherArt::set_icon(std::string_view resource, std::string_view name) {
@@ -130,7 +107,7 @@ void WeatherArt::set_icon(std::string_view resource, std::string_view name) {
     if (inserted) {
       const auto file = name == "plainroot-weather" ? "plainroot-weather.svg" :
                         "weather-" + std::string(name) + ".svg";
-      upload(window_, package_ / "icons" / file, it->second, 144);
+      upload_widget_texture(window_, package_ / "icons" / file, it->second, 144, 144);
     }
     texture = it->second;
   }

@@ -360,3 +360,74 @@ msgstr "اقتصادي (١٥ إطارًا في الثانية)"
 
 msgid "On (30 fps)"
 msgstr "تشغيل (٣٠ إطارًا في الثانية)"
+
+msgid "Analog dial"
+msgstr "قرص الساعة"
+
+msgid "Minimal"
+msgstr "بسيط"
+
+msgid "Classic"
+msgstr "كلاسيكي"
+
+msgid "Precision"
+msgstr "دقيق"
+
+msgid "Outline"
+msgstr "مخطط"
+
+msgid "Modern"
+msgstr "حديث"
+
+msgid "Roman"
+msgstr "روماني"
+
+msgid "Industrial"
+msgstr "صناعي"
+
+msgid "Railway"
+msgstr "ساعة المحطة"
+
+msgid "Modern ring"
+msgstr "حلقة حديثة"
+
+msgid "Minimal dots"
+msgstr "نقاط بسيطة"
+
+msgid "Digital digits"
+msgstr "شكل الأرقام الرقمية"
+
+msgid "Solid"
+msgstr "مصمت"
+
+msgid "Seven-segment"
+msgstr "سبعة مقاطع"
+
+msgid "Background illustration"
+msgstr "صورة الخلفية"
+
+msgid "None"
+msgstr "بلا صورة"
+
+msgid "Sunrise"
+msgstr "شروق الشمس"
+
+msgid "Daylight"
+msgstr "ضوء النهار"
+
+msgid "Sunset"
+msgstr "غروب الشمس"
+
+msgid "Night"
+msgstr "الليل"
+
+#, c-format
+msgid "Today  %s / %s · %s rain"
+msgstr "اليوم  %s / %s · احتمال المطر %s"
+
+#, c-format
+msgid "Tomorrow  %s / %s · %s rain"
+msgstr "غدًا  %s / %s · احتمال المطر %s"
+
+msgid "Show seconds"
+msgstr "إظهار الثواني"

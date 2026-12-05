@@ -45,10 +45,17 @@ struct BoundsPercent {
   double x{}, y{}, width{}, height{};
 };
 
+inline constexpr std::array<std::string_view, 10> clock_dials{
+    "minimal", "classic", "precision", "outline", "modern", "roman", "industrial", "railway", "modern-ring", "minimal-dot"};
+inline constexpr std::array<std::string_view, 4> clock_digits{"dseg", "segment-outline", "segment-solid", "seven-segment"};
+inline constexpr std::array<std::string_view, 5> clock_backgrounds{"color", "sunrise", "daylight", "sunset", "night"};
+
 struct ClockAppearance {
   bool analog = false;
   std::string background_color;
   int background_opacity_percent = 100;
+  size_t dial{}, digits{}, background{};
+  bool seconds{};
   bool operator==(const ClockAppearance&) const = default;
 };
 

@@ -222,6 +222,13 @@ static void read_settings(Widget& widget, const json_t* settings) {
         throw std::runtime_error("time_format must be 24h or 12h");
       if (widget.clock_appearance) {
         ClockAppearance appearance;
+        if (auto* seconds = json_object_get(settings, "show_seconds")) {
+          if (!json_is_boolean(seconds)) throw std::runtime_error("show_seconds must be a boolean");
+          appearance.seconds = json_is_true(seconds);
+        }
+        if (json_object_get(settings, "dial")) appearance.dial = read_option(settings, "dial", clock_dials);
+        if (json_object_get(settings, "digits")) appearance.digits = read_option(settings, "digits", clock_digits);
+        if (json_object_get(settings, "background")) appearance.background = read_option(settings, "background", clock_backgrounds);
         if (json_object_get(settings, "clock_style")) {
           const auto style = field(settings, "clock_style");
           if (style != "digital" && style != "analog")
@@ -507,8 +514,14 @@ bool save_settings(const fs::path& source, const fs::path& destination,
         values.reset(json_pack("{s:s}", "time_format", widget.time_format.c_str()));
         if (values && widget.clock_appearance) {
           const auto& clock = *widget.clock_appearance;
-          for (const char* key : {"clock_style", "background_color", "background_opacity_percent"})
+          for (const char* key : {"clock_style", "background_color", "background_opacity_percent", "show_seconds"})
             json_object_del(settings, key);
+          for (const auto& [key, value] : {std::pair{"dial", clock_dials.at(clock.dial)},
+                  {"digits", clock_digits.at(clock.digits)}, {"background", clock_backgrounds.at(clock.background)}}) {
+            if (value == "minimal" || value == "dseg" || value == "color") json_object_del(settings, key);
+            else set(key, json_string(value.data()));
+          }
+          if (clock.seconds) set("show_seconds", json_true());
           if (clock.analog) set("clock_style", json_string("analog"));
           if (!clock.background_color.empty()) set("background_color", json_string(clock.background_color.c_str()));
           if (clock.background_opacity_percent != 100)

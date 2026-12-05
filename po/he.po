@@ -360,3 +360,74 @@ msgstr "חסכוני (15 תמוניות לשנייה)"
 
 msgid "On (30 fps)"
 msgstr "פעיל (30 תמוניות לשנייה)"
+
+msgid "Analog dial"
+msgstr "לוח השעון האנלוגי"
+
+msgid "Minimal"
+msgstr "מינימלי"
+
+msgid "Classic"
+msgstr "קלאסי"
+
+msgid "Precision"
+msgstr "מדויק"
+
+msgid "Outline"
+msgstr "קווי מתאר"
+
+msgid "Modern"
+msgstr "מודרני"
+
+msgid "Roman"
+msgstr "רומי"
+
+msgid "Industrial"
+msgstr "תעשייתי"
+
+msgid "Railway"
+msgstr "שעון רכבת"
+
+msgid "Modern ring"
+msgstr "טבעת מודרנית"
+
+msgid "Minimal dots"
+msgstr "נקודות"
+
+msgid "Digital digits"
+msgstr "ספרות השעון הדיגיטלי"
+
+msgid "Solid"
+msgstr "מלא"
+
+msgid "Seven-segment"
+msgstr "שבעה מקטעים"
+
+msgid "Background illustration"
+msgstr "איור רקע"
+
+msgid "None"
+msgstr "ללא"
+
+msgid "Sunrise"
+msgstr "זריחה"
+
+msgid "Daylight"
+msgstr "אור יום"
+
+msgid "Sunset"
+msgstr "שקיעה"
+
+msgid "Night"
+msgstr "לילה"
+
+#, c-format
+msgid "Today  %s / %s · %s rain"
+msgstr "היום  %s / %s · סיכוי לגשם %s"
+
+#, c-format
+msgid "Tomorrow  %s / %s · %s rain"
+msgstr "מחר  %s / %s · סיכוי לגשם %s"
+
+msgid "Show seconds"
+msgstr "הצגת שניות"

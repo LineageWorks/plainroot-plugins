@@ -360,3 +360,74 @@ msgstr "Экономичный режим (15 кадр/с)"
 
 msgid "On (30 fps)"
 msgstr "Вкл. (30 кадр/с)"
+
+msgid "Analog dial"
+msgstr "Аналоговый циферблат"
+
+msgid "Minimal"
+msgstr "Минималистичный"
+
+msgid "Classic"
+msgstr "Классический"
+
+msgid "Precision"
+msgstr "Точный"
+
+msgid "Outline"
+msgstr "Контурный"
+
+msgid "Modern"
+msgstr "Современный"
+
+msgid "Roman"
+msgstr "Римский"
+
+msgid "Industrial"
+msgstr "Индустриальный"
+
+msgid "Railway"
+msgstr "Железнодорожный"
+
+msgid "Modern ring"
+msgstr "Современное кольцо"
+
+msgid "Minimal dots"
+msgstr "Точки"
+
+msgid "Digital digits"
+msgstr "Цифровые цифры"
+
+msgid "Solid"
+msgstr "Сплошные"
+
+msgid "Seven-segment"
+msgstr "Семисегментные"
+
+msgid "Background illustration"
+msgstr "Фоновая иллюстрация"
+
+msgid "None"
+msgstr "Нет"
+
+msgid "Sunrise"
+msgstr "Восход"
+
+msgid "Daylight"
+msgstr "Дневной свет"
+
+msgid "Sunset"
+msgstr "Закат"
+
+msgid "Night"
+msgstr "Ночь"
+
+#, c-format
+msgid "Today  %s / %s · %s rain"
+msgstr "Сегодня  %s / %s · вероятность дождя %s"
+
+#, c-format
+msgid "Tomorrow  %s / %s · %s rain"
+msgstr "Завтра  %s / %s · вероятность дождя %s"
+
+msgid "Show seconds"
+msgstr "Показывать секунды"

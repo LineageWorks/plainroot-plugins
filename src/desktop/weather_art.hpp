@@ -32,7 +32,7 @@ class WeatherArt {
   bool animating_{};
   unsigned tick_{};
   plainroot_toolkit_lua_canvas_view* canvas_{};
-  std::array<plainroot_canvas_lua_value_v1, 2> data_{};
+  std::array<plainroot_canvas_lua_value_v1, 3> data_{};
   std::array<plainroot_canvas_lua_image_resource_v1, 2> images_{};
   bool has_static_{}, has_layers_{};
   plainroot_toolkit_window* window_{};

@@ -49,7 +49,8 @@ void test_weather_card() {
   auto clear = storm;
   clear.weather_code = 0;
   require(weather_scene(clear) == "sunrise" && weather_icon(2, true) == "few-clouds-night" &&
-          weather_icon(66, false) == "sleet", "solar transitions and night or freezing condition icons");
+          weather_icon(66, false) == "freezing-rain" && weather_icon(61, false) == "light-rain" &&
+          weather_icon(82, false) == "heavy-rain", "solar transitions and night or freezing condition icons");
   clear.sunrise = 0;
   clear.weather_code = 2;
   require(weather_scene(clear) == "partly-cloudy" && weather_scene({}) == "cloudy",

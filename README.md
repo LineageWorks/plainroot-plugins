@@ -3,7 +3,8 @@
 `plainroot-pluginsd` launches the bundled Clock, Weather, and Sound Visualizer
 widgets in a Wayland session with layer-shell support. Each package registers
 its Lua service and widget in `plugin.lua`. Clock instances share a worker
-and minute timer. Weather and the audio visualizer use separate rendering
+and timer. The timer wakes each minute, or each second while a visible clock
+displays seconds. Weather and the audio visualizer use separate rendering
 workers.
 
 ## Desktop preset
@@ -102,10 +103,15 @@ Shift+arrow resizes. Click a widget's remove icon or select it and press Delete
 to save its removal from the desktop. The widget remains available in the
 panel picker. Removing the last widget exits edit mode. Escape cancels an
 active drag or exits edit mode. Use the settings icon or select a widget and
-press F2 to open its configuration. Clock offers a digital DSEG7 Classic face and an analog dial with hour and minute hands.
+press F2 to open its configuration. Clock offers ten analog dials, including Roman and railway faces. Digital
+choices include DSEG7 Classic and three illustrated segment styles. Times use
+the session locale. A segment style falls back to native text when the locale
+uses digits or separators outside its glyph set.
 Select a background color or leave the field blank to follow the theme. Background
 opacity ranges from 0% to 100%. Each clock saves its own settings. The digital
-face supports 12- and 24-hour time.
+face supports 12- and 24-hour time. Enable **Show seconds** for a stepped
+second hand or a digital seconds field. Choose **Background illustration** for a
+sunrise, daylight, sunset, or night landscape. [Clock artwork and license](packages/clock/art/CREDITS.md)
 In Weather settings, type at least two characters of a city or postal code in
 Location, then choose a match and save. Matches come from Open-Meteo’s
 [geocoding API](https://open-meteo.com/en/docs/geocoding-api) using GeoNames data.
@@ -113,13 +119,12 @@ The selected coordinates appear below the field and drive forecast updates.
 The widget saves the place ID to look up its name in the desktop language and
 keeps the saved name for offline use. Existing layouts keep their coordinates.
 
-Weather adapts to the widget bounds. At 96×96 it shows the condition icon and
-temperature. Compact cards add the location and condition. A standard 320×240
+Weather adapts to the widget bounds. At 96×96 it shows the condition icon, temperature, and Open-Meteo attribution. Compact cards add the location and condition. A standard 320×240
 card adds today's and tomorrow's forecasts. A wide 480×200 card shows the next
 three hourly readings, and a 480×360 card also shows apparent temperature,
 humidity and wind. Tall cards stack the forecast. Larger cards show the last
 successful refresh in the selected city's time zone; cached readings are marked.
-Refreshes run every 15 minutes. Missing measurements display as an em dash.
+In Arabic and Hebrew the hourly forecast begins on the right. Refreshes run every 15 minutes. Missing measurements display as an em dash.
 
 The **Add Weather Widget** desktop entry places a widget on the default output and opens edit mode.
 Weather settings offer temperature, wind speed and time format overrides.
@@ -156,7 +161,10 @@ placement. Cancel leaves its settings as they were.
 
 Clock layout settings accept `clock_style` (`digital` or `analog`),
 `background_color` (`#RRGGBB`), and `background_opacity_percent` (0–100).
-Existing layouts default to digital with the theme background at full opacity.
+Use `dial` for the analog design, `digits` for the digital design, `background`
+for the illustration and `show_seconds` for second ticks. Existing layouts
+default to DSEG7 with the theme background at full opacity. Maintainers can
+refresh the bundled SVGs with `python3 tools/import-clock-art.py /path/to/plainroot-art`.
 The clock package includes DSEG7 Classic Regular v0.46 and its SIL Open Font
 License. [DSEG upstream](https://github.com/keshikan/DSEG/releases/tag/v0.46)
 
