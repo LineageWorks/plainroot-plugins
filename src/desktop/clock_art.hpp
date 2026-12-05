@@ -22,7 +22,7 @@ class ClockArt {
   void ready(plainroot_toolkit_window* window);
   void configure(const ClockAppearance& appearance);
   void update(ClockTime time);
-  void provide_frame(plainroot_canvas_lua_context_v1& frame, bool dark);
+  void provide_frame(plainroot_canvas_lua_context_v1& frame);
   std::string_view digits() const { return segmented_ ? std::string_view(time_.digits) : ""; }
   bool shows_period() const { return segmented_ && !time_.period.empty(); }
 
@@ -33,10 +33,10 @@ class ClockArt {
   };
   void load();
   void update_labels();
-  // Each theme has one slot per visible layer. IDs are reused when the design changes.
-  std::array<std::array<Texture, 6>, 2> textures_{};
-  std::array<std::array<plainroot_canvas_lua_image_resource_v1, 6>, 2> images_{};
-  std::array<unsigned, 2> counts_{};
+  // Palette changes only affect the tint. Reuse image IDs when the artwork changes.
+  std::array<Texture, 6> textures_{};
+  std::array<plainroot_canvas_lua_image_resource_v1, 6> images_{};
+  unsigned count_{};
   plainroot_toolkit_window* window_{};
   plainroot_ui_widget *panel_{}, *time_view_{}, *period_box_{}, *period_label_{};
   std::filesystem::path directory_;

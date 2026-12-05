@@ -67,41 +67,34 @@ void ClockArt::configure(const ClockAppearance& appearance) {
 }
 
 void ClockArt::load() {
-  segments_loaded_ = appearance_.digits != 0 && !appearance_.analog;
-  for (unsigned theme = 0; theme < 2; ++theme) {
-    const auto variant = theme ? "dark" : "light";
-    auto& count = counts_[theme];
-    count = 0;
-    const auto layer = [&](size_t slot, std::string_view name, const std::filesystem::path& path,
-                           uint32_t width, uint32_t height) {
-      // Both themes share the same illustration and the original seven-segment strip.
-      auto& texture = textures_[0][slot].path == path ? textures_[0][slot] : textures_[theme][slot];
-      if (texture.path != path) {
-        if (!upload_widget_texture(window_, directory_ / path, texture.id, width, height)) return false;
-        texture.path = path;
-      }
-      auto& image = images_[theme][count++];
-      image = {sizeof(image), name.data(), static_cast<uint32_t>(name.size()), texture.id};
-      return true;
-    };
-    if (appearance_.background)
-      layer(0, "backdrop", std::filesystem::path("backgrounds") /
-            (std::string(clock_backgrounds.at(appearance_.background)) + ".svg"), 640, 480);
-    if (appearance_.analog) {
-      const auto dir = std::filesystem::path("analog") / variant;
-      layer(1, "dial", dir / (std::string(clock_dials.at(appearance_.dial)) + ".svg"), 384, 384);
-      layer(2, "hour", dir / "hour.svg", 384, 384);
-      layer(3, "minute", dir / "minute.svg", 384, 384);
-      if (appearance_.seconds)
-        layer(5, "second", dir / (clock_dials.at(appearance_.dial) == "railway" ? "railway-second.svg" : "second.svg"), 384, 384);
-      layer(4, "cap", dir / "cap.svg", 384, 384);
-    } else if (appearance_.digits) {
-      auto dir = std::filesystem::path("digital");
-      const auto style = clock_digits.at(appearance_.digits);
-      if (style != "seven-segment") dir /= variant;
-      const auto name = style == "seven-segment" ? "neon" : "segments";
-      if (!layer(5, name, dir / (std::string(style) + ".svg"), 1056, 200)) segments_loaded_ = false;
+  count_ = 0;
+  segments_loaded_ = false;
+  const auto layer = [&](size_t slot, std::string_view name, const std::filesystem::path& path,
+                         uint32_t width, uint32_t height) {
+    auto& texture = textures_[slot];
+    if (texture.path != path) {
+      if (!upload_widget_texture(window_, directory_ / path, texture.id, width, height)) return false;
+      texture.path = path;
     }
+    auto& image = images_[count_++];
+    image = {sizeof(image), name.data(), static_cast<uint32_t>(name.size()), texture.id};
+    return true;
+  };
+  if (appearance_.background)
+    layer(0, "backdrop", std::filesystem::path("backgrounds") /
+          (std::string(clock_backgrounds.at(appearance_.background)) + ".svg"), 640, 480);
+  if (appearance_.analog) {
+    const auto dir = std::filesystem::path("analog");
+    const auto dial = clock_dials.at(appearance_.dial);
+    layer(1, "dial", dir / (std::string(dial) + ".svg"), 1536, 384);
+    layer(2, "hour", dir / "hour.svg", 384, 384);
+    layer(3, "minute", dir / "minute.svg", 384, 384);
+    layer(4, "cap", dir / "cap.svg", 384, 384);
+    if (appearance_.seconds)
+      layer(5, "second", dir / (dial == "railway" ? "railway-second.svg" : "second.svg"), 384, 384);
+  } else if (appearance_.digits) {
+    const auto path = std::filesystem::path("digital") / (std::string(clock_digits.at(appearance_.digits)) + ".svg");
+    segments_loaded_ = layer(5, "segments", path, 1056, 200);
   }
 }
 
@@ -121,8 +114,8 @@ void ClockArt::update_labels() {
     throw std::runtime_error("unable to display the local time");
 }
 
-void ClockArt::provide_frame(plainroot_canvas_lua_context_v1& frame, bool dark) {
-  frame.images = images_[dark].data();
-  frame.image_count = counts_[dark];
+void ClockArt::provide_frame(plainroot_canvas_lua_context_v1& frame) {
+  frame.images = images_.data();
+  frame.image_count = count_;
 }
 }

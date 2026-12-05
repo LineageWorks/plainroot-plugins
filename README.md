@@ -107,6 +107,7 @@ press F2 to open its configuration. Clock offers ten analog dials, including Rom
 choices include DSEG7 Classic and three illustrated segment styles. Times use
 the session locale. A segment style falls back to native text when the locale
 uses digits or separators outside its glyph set.
+The dial, hands and digital digits recolor when the active desktop theme changes.
 Select a background color or leave the field blank to follow the theme. Background
 opacity ranges from 0% to 100%. Each clock saves its own settings. The digital
 face supports 12- and 24-hour time. Enable **Show seconds** for a stepped

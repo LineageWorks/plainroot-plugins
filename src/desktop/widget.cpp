@@ -98,7 +98,7 @@ struct Resources {
   ClockArt clock_art;
   bool analog = false;
   uint32_t clock_ink_role = PLAINROOT_UI_COLOR_ON_SURFACE_V3;
-  std::array<plainroot_canvas_lua_value_v1, 6> clock_data{};
+  std::array<plainroot_canvas_lua_value_v1, 7> clock_data{};
   std::array<plainroot_canvas_lua_value_v1, 4> clock_ink{};
 
   ~Resources() {
@@ -199,13 +199,14 @@ void set_clock_appearance(Resources& resources, const ClockAppearance& appearanc
   if (plainroot_ui_context_set_style_rules_v1(resources.context, &ink, 1) != PLAINROOT_UI_RESULT_OK)
     throw std::runtime_error("unable to style clock digits");
   resources.clock_data[1].number_value = appearance.background_opacity_percent / 100.0;
+  resources.clock_data[6].boolean_value = clock_dials.at(appearance.dial) == "outline";
   resources.clock_art.configure(appearance);
 }
 
 void attach_clock_canvas(const Widget& widget, Resources& resources, plainroot_ui_widget* panel) {
   resources.clock_art.attach(widget.widget_script.parent_path(), resources.context, panel,
                              plainroot_toolkit_lua_view_get_root_v1(resources.view));
-  constexpr std::array<std::string_view, 6> keys{"rgb", "opacity", "minutes", "ink", "digits", "period"};
+  constexpr std::array<std::string_view, 7> keys{"rgb", "opacity", "minutes", "ink", "digits", "period", "outline"};
   for (size_t i = 0; i < keys.size(); ++i) {
     auto& field = resources.clock_data[i];
     field.struct_size = sizeof(field);
@@ -214,6 +215,7 @@ void attach_clock_canvas(const Widget& widget, Resources& resources, plainroot_u
     field.name_length = keys[i].size();
   }
   resources.clock_data[4].type = PLAINROOT_CANVAS_LUA_VALUE_STRING;
+  resources.clock_data[6].type = PLAINROOT_CANVAS_LUA_VALUE_BOOLEAN;
   resources.clock_data[3].type = PLAINROOT_CANVAS_LUA_VALUE_ARRAY;
   resources.clock_data[3].children = resources.clock_ink.data();
   resources.clock_data[3].child_count = resources.clock_ink.size();
@@ -221,7 +223,7 @@ void attach_clock_canvas(const Widget& widget, Resources& resources, plainroot_u
     channel.struct_size = sizeof(channel);
     channel.type = PLAINROOT_CANVAS_LUA_VALUE_NUMBER;
   }
-  const auto provide_frame = [](void* data, const plainroot_ui_rect_v1*, const plainroot_ui_theme_v1* theme,
+  const auto provide_frame = [](void* data, const plainroot_ui_rect_v1*, const plainroot_ui_theme_v1*,
                                 plainroot_canvas_lua_context_v1* frame) {
     auto& clock = *static_cast<Resources*>(data);
     float rgba[4]{};
@@ -232,11 +234,7 @@ void attach_clock_canvas(const Widget& widget, Resources& resources, plainroot_u
     clock.clock_data[4].string_value = digits.data();
     clock.clock_data[4].string_length = digits.size();
     clock.clock_data[5].number_value = clock.clock_art.shows_period() ? 1 : 0;
-    const auto& surface = theme->colors[PLAINROOT_UI_COLOR_SURFACE];
-    const auto rgb = static_cast<int>(clock.clock_data[0].number_value);
-    const bool dark = rgb < 0 ? surface[0]*.213 + surface[1]*.715 + surface[2]*.072 < .5 :
-                      clock.clock_ink_role == PLAINROOT_UI_COLOR_PRIMARY_FIXED_V3;
-    clock.clock_art.provide_frame(*frame, dark);
+    clock.clock_art.provide_frame(*frame);
     frame->data = clock.clock_data.data();
     frame->data_count = clock.clock_data.size();
     return 1;
