@@ -239,6 +239,8 @@ static void read_settings(Widget& widget, const json_t* settings) {
       }
       break;
     case Kind::weather:
+      if (json_object_get(settings, "animation"))
+        widget.weather_animation = read_option(settings, "animation", weather_animation_modes);
       if (json_object_get(settings, "temperature_unit"))
         widget.weather_units.temperature = read_option(settings, "temperature_unit", temperature_units);
       if (json_object_get(settings, "wind_unit"))
@@ -522,6 +524,8 @@ bool save_settings(const fs::path& source, const fs::path& destination,
           if (value == "locale") json_object_del(settings, key);
           else set(key, json_string(value.data()));
         }
+        if (widget.weather_animation) set("animation", json_string(weather_animation_modes.at(widget.weather_animation).data()));
+        else json_object_del(settings, "animation");
         if (widget.location_id) set("location_id", json_integer(widget.location_id));
         else json_object_del(settings, "location_id");
         break;

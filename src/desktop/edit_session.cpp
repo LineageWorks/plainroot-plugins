@@ -184,6 +184,7 @@ void EditSession::configure(const Widget& settings) {
   updated.time_format = settings.time_format;
   updated.clock_appearance = settings.clock_appearance;
   updated.weather_units = settings.weather_units;
+  updated.weather_animation = settings.weather_animation;
   updated.location = settings.location;
   updated.location_id = settings.location_id;
   updated.latitude = settings.latitude;

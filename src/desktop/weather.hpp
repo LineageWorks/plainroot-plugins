@@ -43,8 +43,7 @@ struct ForecastSnapshot {
 };
 
 std::string_view weather_icon(int code, bool night, double wind = -1);
-enum class WeatherScene { neutral, day, night, sunrise, sunset, cloud, rain, storm, snow, fog };
-WeatherScene weather_scene(const ForecastSnapshot& forecast);
+std::string_view weather_scene(const ForecastSnapshot& forecast);
 std::string forecast_url(const Widget& widget);
 ForecastSnapshot decode_forecast(std::string_view body, bool stale);
 Inputs weather_input(const Widget& widget, const ForecastSnapshot& forecast);

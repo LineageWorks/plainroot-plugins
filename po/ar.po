@@ -348,3 +348,15 @@ msgstr "%s°ف"
 #, c-format
 msgid "%s°C"
 msgstr "%s°م"
+
+msgid "Weather animation"
+msgstr "حركة مشهد الطقس"
+
+msgid "Off"
+msgstr "إيقاف"
+
+msgid "Economy (15 fps)"
+msgstr "اقتصادي (١٥ إطارًا في الثانية)"
+
+msgid "On (30 fps)"
+msgstr "تشغيل (٣٠ إطارًا في الثانية)"

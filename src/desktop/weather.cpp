@@ -82,17 +82,18 @@ std::string_view weather_icon(int c, bool night, double wind) {
   }
 }
 
-WeatherScene weather_scene(const ForecastSnapshot& f) {
+std::string_view weather_scene(const ForecastSnapshot& f) {
   const auto icon = weather_icon(f.weather_code, f.day == 0);
-  if (!f.available || icon.empty()) return WeatherScene::neutral;
-  if (icon == "storm") return WeatherScene::storm;
-  if (icon == "sleet" || icon.starts_with("showers")) return WeatherScene::rain;
-  if (icon == "snow") return WeatherScene::snow;
-  if (icon == "fog") return WeatherScene::fog;
-  if (icon == "overcast") return WeatherScene::cloud;
-  if (f.observed && f.sunrise && std::abs(f.observed - f.sunrise) <= 1800) return WeatherScene::sunrise;
-  if (f.observed && f.sunset && std::abs(f.observed - f.sunset) <= 1800) return WeatherScene::sunset;
-  return f.day == 0 ? WeatherScene::night : WeatherScene::day;
+  if (!f.available || icon.empty()) return "cloudy";
+  if (icon == "storm") return "thunderstorm";
+  if (icon == "sleet" || icon.starts_with("showers")) return "rain";
+  if (icon == "snow") return "snow";
+  if (icon == "fog") return "fog";
+  if (icon == "overcast") return "cloudy";
+  if (f.observed && f.sunrise && std::abs(f.observed - f.sunrise) <= 1800) return "sunrise";
+  if (f.observed && f.sunset && std::abs(f.observed - f.sunset) <= 1800) return "sunset";
+  if (icon.starts_with("few-clouds")) return "partly-cloudy";
+  return f.day == 0 ? "clear-night" : "clear-day";
 }
 
 std::string forecast_url(const Widget& widget) {

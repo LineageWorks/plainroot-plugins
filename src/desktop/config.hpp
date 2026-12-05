@@ -58,6 +58,8 @@ inline constexpr std::array<std::string_view, 3> temperature_units{"locale", "ce
 inline constexpr std::array<std::string_view, 4> wind_units{"locale", "km/h", "mph", "m/s"};
 inline constexpr std::array<std::string_view, 3> weather_time_formats{"locale", "12h", "24h"};
 
+inline constexpr std::array<std::string_view, 3> weather_animation_modes{"off", "economy", "on"};
+
 struct WeatherUnits {
   size_t temperature{}, wind{}, time{};
 };
@@ -73,6 +75,7 @@ struct Widget {
   std::string location;
   int location_id{};
   WeatherUnits weather_units;
+  size_t weather_animation{};
   double latitude{}, longitude{};
   VisualizerOptions visualizer;
   std::filesystem::path service_script, widget_script;

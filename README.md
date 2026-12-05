@@ -127,11 +127,21 @@ Their defaults follow the session locale. A location search sends the text
 entered to Open-Meteo. Weather uses the location selected in the dialog and
 does not access device positioning.
 
-The Plainroot Weather v1 SVG artwork is bundled with the widget. Meson also
-installs the app and symbolic icons as `plainroot-weather` and the condition
-icons under the `plainroot-weather-*` names in the hicolor theme. The static
-Canvas landscape scales to the card, follows the active surface theme, and
-changes with the reported conditions and local sunrise or sunset.
+The Weather widget includes the Plainroot Art landscapes for ten forecast
+conditions in four aspect ratios. The scene follows the selected location's
+weather, daylight, sunrise and sunset. Forecast text uses a theme-colored scrim.
+
+In **Weather settings → Weather animation**, choose **On (30 fps)** or
+**Economy (15 fps)** to enable the v1.1 draft motion. Clouds drift, rain and
+snow move, and fog changes opacity. Motion defaults to **Off**. A reduced-motion
+theme shows the static WebP. Clear skies also stay still. The layout stores
+this choice under `settings.animation` (`off`, `economy`, or `on`).
+
+The widget package includes its scene textures and [artwork credits](packages/weather/SCENE-CREDITS.md).
+Maintainers can regenerate them with `python3 tools/import-weather-art.py /path/to/plainroot-art`
+using Pycairo, FFmpeg with libwebp, and rsvg-convert. Meson also installs the app
+and symbolic icons as `plainroot-weather` and the condition icons under the
+`plainroot-weather-*` names in the hicolor theme.
 
 Sound
 visualizer offers Bars, Wave, Wave Line, and Spectrum Waves. Bars supports

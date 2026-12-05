@@ -44,12 +44,16 @@ void test_weather_card() {
     "hourly":{"time":[1764583200,1764586800,1764590400,1764594000],
               "temperature_2m":[10,11,null,12],"weather_code":[95,2,0,66],"is_day":[0,1,1,1]}
   })", true);
-  require(weather_scene(storm) == WeatherScene::storm && storm.hours[0].temperature == 11 &&
+  require(weather_scene(storm) == "thunderstorm" && storm.hours[0].temperature == 11 &&
           storm.hours[1].code == 66 && !storm.hours[2].time, "precipitation takes priority and hours start after now");
   auto clear = storm;
   clear.weather_code = 0;
-  require(weather_scene(clear) == WeatherScene::sunrise && weather_icon(2, true) == "few-clouds-night" &&
+  require(weather_scene(clear) == "sunrise" && weather_icon(2, true) == "few-clouds-night" &&
           weather_icon(66, false) == "sleet", "solar transitions and night or freezing condition icons");
+  clear.sunrise = 0;
+  clear.weather_code = 2;
+  require(weather_scene(clear) == "partly-cloudy" && weather_scene({}) == "cloudy",
+          "partly cloudy and unavailable forecasts select the manifest scenes");
   Widget widget{};
   widget.weather_units = {2, 3, 2};
   const auto data = weather_input(widget, storm);

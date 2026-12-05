@@ -530,12 +530,17 @@ void create_surface(const Widget& widget, Resources& resources,
        &resources.window, error.data(), error.size()) != PLAINROOT_TOOLKIT_RESULT_OK)
     throw std::runtime_error(error.data());
 
-  if (resources.weather_art && plainroot_toolkit_window_set_ready_callback_v1(resources.window,
-      [](void* data, plainroot_toolkit_window* window) {
-        auto& r = *static_cast<Resources*>(data);
-        r.weather_art->ready(window, r.view);
-      }, &resources) != PLAINROOT_TOOLKIT_RESULT_OK)
-    throw std::runtime_error("unable to attach weather icons");
+  if (resources.weather_art) {
+    if (plainroot_toolkit_window_set_resize_callback_v1(resources.window, [](void* data, plainroot_toolkit_window*,
+            const plainroot_toolkit_window_state_v1* state, const plainroot_ui_rect_v1*) {
+          static_cast<WeatherArt*>(data)->resize(state->width, state->height);
+        }, &*resources.weather_art) != PLAINROOT_TOOLKIT_RESULT_OK ||
+        plainroot_toolkit_window_set_ready_callback_v1(resources.window, [](void* data, plainroot_toolkit_window* window) {
+          auto& r = *static_cast<Resources*>(data);
+          r.weather_art->ready(window, r.view);
+        }, &resources) != PLAINROOT_TOOLKIT_RESULT_OK)
+      throw std::runtime_error("unable to attach weather artwork");
+  }
   if (resources.placement_fd >= 0 && plainroot_toolkit_window_set_first_frame_callback_v1(
           resources.window, [](void* data, plainroot_toolkit_window*) {
             report_widget_surface_ready(*static_cast<int*>(data));

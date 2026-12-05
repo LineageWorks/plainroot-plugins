@@ -231,7 +231,8 @@ bool SettingsDialog::add_location_field(plainroot_ui_widget* form, const Widget&
   const auto automatic = tr("Use locale default");
   return choice(1, tr("Temperature unit"), {automatic, "°C", "°F"}, widget.weather_units.temperature) &&
       choice(2, tr("Wind speed unit"), {automatic, tr("km/h"), tr("mph"), tr("m/s")}, widget.weather_units.wind) &&
-      choice(3, tr("Time format"), {automatic, tr("12-hour"), tr("24-hour")}, widget.weather_units.time);
+      choice(3, tr("Time format"), {automatic, tr("12-hour"), tr("24-hour")}, widget.weather_units.time) &&
+      choice(4, tr("Weather animation"), {tr("Off"), tr("Economy (15 fps)"), tr("On (30 fps)")}, widget.weather_animation);
 }
 
 void SettingsDialog::show_coordinates() {
@@ -522,7 +523,9 @@ bool SettingsDialog::read(Widget& widget) {
       if (!validate(0, text(fields_[0].input) == selected_label_ ? nullptr :
           tr("Select a location from the search results."))) return focus_invalid(0);
       const auto temp = selection(fields_[1].input), wind = selection(fields_[2].input), time = selection(fields_[3].input);
-      if (!temp || !wind || !time) return false;
+      const auto animation = selection(fields_[4].input);
+      if (!temp || !wind || !time || !animation || *animation >= weather_animation_modes.size()) return false;
+      widget.weather_animation = *animation;
       widget.weather_units = {*temp, *wind, *time};
       return true;
     }

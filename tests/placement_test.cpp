@@ -74,6 +74,8 @@ int main(int argc, char** argv) {
     require(!save_settings(configured, configured, settings_revision, clock_settings),
             "saving unchanged settings does not rewrite the layout");
     auto forecast = find_widget(preset, "weather");
+    require(forecast.weather_animation == 0, "weather motion defaults off");
+    forecast.weather_animation = 1;
     forecast.location = "Test location";
     forecast.location_id = 2147714;
     forecast.weather_units = {2, 3, 1};
@@ -92,12 +94,13 @@ int main(int argc, char** argv) {
     require(saved_forecast.location == forecast.location && saved_forecast.latitude == forecast.latitude &&
             saved_forecast.longitude == forecast.longitude && saved_forecast.location_id == forecast.location_id &&
             saved_forecast.weather_units.temperature == 2 && saved_forecast.weather_units.wind == 3 &&
-            saved_forecast.weather_units.time == 1,
+            saved_forecast.weather_units.time == 1 && saved_forecast.weather_animation == 1,
             "weather place ID and coordinates round-trip together");
     forecast.location_id = 0;
+    forecast.weather_animation = 0;
     require(save_settings(configured, configured, settings_revision, forecast), "save a legacy weather location");
     const auto legacy_weather = find_widget(load_config(configured), "weather");
-    require(legacy_weather.location_id == 0 && legacy_weather.location == forecast.location &&
+    require(legacy_weather.weather_animation == 0 && legacy_weather.location_id == 0 && legacy_weather.location == forecast.location &&
             legacy_weather.latitude == forecast.latitude && legacy_weather.longitude == forecast.longitude,
             "weather layouts without place IDs retain their name and coordinates");
     const auto& styled = find_widget(settings, "visualizer").visualizer;
