@@ -67,10 +67,13 @@ Bindings evaluate_service(const std::filesystem::path& script, const Inputs& inp
   if (std::filesystem::file_size(script) > 65536)
     throw std::runtime_error("Lua service source exceeds its size limit");
   Allocation allocation;
-  std::unique_ptr<lua_State, decltype(&lua_close)> state(
-      lua_newstate(allocate, &allocation), lua_close);
+#if LUA_VERSION_NUM >= 505
+  auto* lua = lua_newstate(allocate, &allocation, luaL_makeseed(nullptr));
+#else
+  auto* lua = lua_newstate(allocate, &allocation);
+#endif
+  std::unique_ptr<lua_State, decltype(&lua_close)> state(lua, lua_close);
   if (!state) throw std::runtime_error("unable to allocate Lua service state");
-  auto* lua = state.get();
   lua_pushcfunction(lua, open_string);
   checked_call(lua, 0, 0);
   lua_sethook(lua, limit, LUA_MASKCOUNT, 100000);

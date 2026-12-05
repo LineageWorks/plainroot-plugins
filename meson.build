@@ -36,7 +36,11 @@ toolkit_canvas_dep = dependency('plainroot-toolkit-lua-canvas')
 image_dep = dependency('plainroot-image')
 icu_deps = [dependency('icu-i18n'), dependency('icu-uc')]
 net_dep = dependency('plainroot-net')
-lua_dep = dependency('lua54', 'lua', version: ['>= 5.4', '< 5.5'])
+lua_dep = dependency(
+  'lua5.5', 'lua55', 'lua-5.5', 'lua', 'lua5.4', 'lua54', 'lua-5.4',
+  version: ['>= 5.4', '< 5.6'],
+  method: 'pkg-config',
+)
 json_dep = dependency('jansson')
 sqlite_dep = dependency('sqlite3')
 threads_dep = dependency('threads')
