@@ -155,7 +155,8 @@ bool SettingsDialog::build(const Widget& widget) {
       break;
     case Kind::player:
       if (!choice(form, 7, tr("Player background"), {tr("System"), tr("Transparent"), tr("Solid"),
-                   tr("Blurred cover"), tr("Cover accent")}, widget.player.background) ||
+                   tr("Blurred cover"), tr("Cover accent")}, static_cast<size_t>(widget.player.background),
+                  [](void* data, plainroot_ui_widget*) { static_cast<SettingsDialog*>(data)->update_player_background(); }) ||
           !add_field(form, 8, tr("Background color"), widget.player.background_color, 7, true,
                      tr("#RRGGBB or blank for theme color.")) ||
           !choice(form, 9, tr("Visualizer placement"), {tr("Off"), tr("Inline"), tr("Below metadata"),
@@ -166,6 +167,7 @@ bool SettingsDialog::build(const Widget& widget) {
                      tr("Use 0 for automatic sizing.")) ||
           !add_field(form, 12, tr("Visualizer height (px)"), std::to_string(widget.player.visualizer_height), 3, true,
                      tr("Use 0 for automatic sizing."))) return false;
+      update_player_background();
       [[fallthrough]];
     case Kind::visualizer:
       if (!add_visualizer_fields(form, widget.visualizer, widget.kind == Kind::player)) return false;
@@ -211,10 +213,11 @@ bool SettingsDialog::add_field(plainroot_ui_widget* form, size_t index, std::str
 }
 
 bool SettingsDialog::choice(plainroot_ui_widget* form, size_t index, std::string_view label,
-                            std::initializer_list<std::string_view> items, size_t selected) {
+                            std::initializer_list<std::string_view> items, size_t selected,
+                            plainroot_ui_value_changed_fn changed) {
   auto* group = plainroot_ui_form_field_create_v1(context_, label.data(), label.size(), nullptr, 0, 4, 0);
   if (!add(form, group)) return false;
-  auto* input = plainroot_ui_dropdown_create_v1(context_, label.data(), label.size(), 0, nullptr, nullptr);
+  auto* input = plainroot_ui_dropdown_create_v1(context_, label.data(), label.size(), 0, changed, this);
   if (!add(group, input) || plainroot_ui_widget_set_accessible_name_v1(input, label.data(), label.size()) !=
       PLAINROOT_UI_RESULT_OK) return false;
   int value = 0;
@@ -375,6 +378,12 @@ bool SettingsDialog::add_visualizer_fields(plainroot_ui_widget* form, const Visu
   initial_focus_ = player ? fields_[7].input : view_input;
   update_visualizer_fields();
   return true;
+}
+
+void SettingsDialog::update_player_background() {
+  if (fields_[8].group)
+    (void)plainroot_ui_widget_set_visible_v1(fields_[8].group,
+        selection(fields_[7].input) == static_cast<size_t>(PlayerBackground::solid));
 }
 
 void SettingsDialog::update_visualizer_fields() {
@@ -578,7 +587,8 @@ bool SettingsDialog::read(Widget& widget) {
             tr("Enter a whole number from 0 to 4096."))) return focus_invalid(11);
         if (!validate(12, height && *height >= 0 && *height <= 512 ? nullptr :
             tr("Enter a whole number from 0 to 512."))) return focus_invalid(12);
-        player = {*background, *placement, std::string(color), *samples, *width, *height};
+        player = {static_cast<PlayerBackground>(*background), *placement, std::string(color),
+                  *samples, *width, *height};
       }
       const auto view = selection(fields_[view_field].input);
       if (!view || *view >= visualizer_views.size() || selected_source_ >= audio_sources_.size()) return false;

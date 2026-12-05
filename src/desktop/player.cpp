@@ -59,6 +59,11 @@ Color color(const plainroot_ui_theme_v1& theme, unsigned role) {
   const auto* c = theme.colors[role];
   return {c[0], c[1], c[2], c[3]};
 }
+Color color(plainroot_ui_context* context, uint32_t role) {
+  float rgba[4]{};
+  (void)plainroot_ui_context_theme_color_v5(context, role, rgba);
+  return {rgba[0], rgba[1], rgba[2], rgba[3]};
+}
 Color rgb(const std::string& value) {
   const auto packed = std::stoul(value.substr(1), nullptr, 16);
   return {((packed >> 16) & 255) / 255.0F, ((packed >> 8) & 255) / 255.0F,
@@ -74,6 +79,38 @@ double contrast(Color first, Color second) {
   const auto [low, high] = std::minmax({luminance(first), luminance(second)});
   return (high + .05) / (low + .05);
 }
+Color mix(Color base, Color tint, float weight) {
+  return {std::lerp(base.red, tint.red, weight), std::lerp(base.green, tint.green, weight),
+          std::lerp(base.blue, tint.blue, weight), 1};
+}
+
+// A uniform tint or an image blended over a surface must keep the full range
+// of background luminances on the readable side of each foreground color.
+float background_weight(Color base, const std::array<Color, 2>& extrema,
+                        const plainroot_ui_theme_v1& theme, float maximum) {
+  const auto readable = [&](float weight) {
+    const double low = luminance(mix(base, extrema[0], weight));
+    const double high = luminance(mix(base, extrema[1], weight));
+    for (unsigned role : {PLAINROOT_UI_COLOR_TEXT_PRIMARY, PLAINROOT_UI_COLOR_TEXT_SECONDARY}) {
+      const auto foreground = color(theme, role);
+      const double ink = luminance(foreground);
+      const double target = std::min(4.5, contrast(base, foreground));
+      const double nearest = std::clamp(ink, low, high);
+      const auto [darker, lighter] = std::minmax(ink, nearest);
+      if ((lighter + .05) / (darker + .05) < target) return false;
+    }
+    return true;
+  };
+  if (readable(maximum)) return maximum;
+  float lower = 0, upper = maximum;
+  for (int iteration = 0; iteration < 8; ++iteration) {
+    const float weight = (lower + upper) / 2;
+    if (readable(weight)) lower = weight;
+    else upper = weight;
+  }
+  return lower;
+}
+
 bool upload(plainroot_toolkit_window* window, plainroot_render_image_id& texture,
             const plainroot_toolkit_image_data_v1& data) {
   const auto result = texture == 0
@@ -99,9 +136,13 @@ std::string duration(int64_t micros) {
 Player::Player(const Widget& widget)
     : options_(widget.player), visualizer_options_(widget.visualizer),
       package_(widget.package),
-      media_([](void* data) { static_cast<Player*>(data)->sync(); }, this, true) {}
+      media_([](void* data) { static_cast<Player*>(data)->sync(); }, this, true) {
+  if (options_.background == PlayerBackground::solid && !options_.background_color.empty())
+    solid_color_ = rgb(options_.background_color);
+}
 
 Player::~Player() {
+  if (foreground_idle_) g_source_remove(foreground_idle_);
   if (position_timer_) g_source_remove(position_timer_);
   if (seek_timer_) g_source_remove(seek_timer_);
   if (activity_) g_source_remove(activity_);
@@ -112,6 +153,7 @@ Player::~Player() {
 
 void Player::attach(plainroot_ui_context* context, plainroot_ui_widget* panel) {
   context_ = context;
+  if (solid_color_) apply_solid_foreground(solid_foreground_role());
   auto* padding = plainroot_ui_padding_create_v1(context, 4, 3, 4, 3, 1);
   auto* column = plainroot_ui_box_create_v1(context, PLAINROOT_UI_AXIS_VERTICAL, 2, 1);
   header_ = plainroot_ui_box_create_v1(context, PLAINROOT_UI_AXIS_HORIZONTAL, 4, 0);
@@ -268,7 +310,8 @@ void Player::ready(plainroot_toolkit_window* window) {
       const auto& self = *static_cast<Player*>(host->user_data);
       for (size_t role = 0; role < PLAINROOT_PLUGIN_CANVAS_THEME_COLOR_COUNT; ++role)
         std::copy_n(self.render_theme_->colors[role], 4, theme->colors[role]);
-      const auto tint = self.accent(*self.render_theme_);
+      const auto tint = self.visualizer_options_.accent_color.empty() ? self.accent(*self.render_theme_) :
+                        rgb(self.visualizer_options_.accent_color);
       auto* out = theme->colors[PLAINROOT_PLUGIN_CANVAS_THEME_ACCENT];
       out[0] = tint.red; out[1] = tint.green; out[2] = tint.blue; out[3] = tint.alpha;
       return 1;
@@ -419,7 +462,7 @@ void Player::sync_artwork() {
   if (artwork_cancel_) g_cancellable_cancel(artwork_cancel_);
   g_clear_object(&artwork_cancel_);
   artwork_uri_ = uri;
-  artwork_ready_ = false;
+  artwork_color_.reset();
   blurred_ready_ = false;
   (void)plainroot_ui_image_set_resource_v1(art_, placeholder_, 144, 144);
   (void)plainroot_ui_image_set_resource_v1(large_art_, placeholder_, 144, 144);
@@ -437,13 +480,19 @@ void Player::sync_artwork() {
     const plainroot_toolkit_image_data_v1 original{sizeof(original), pixels.width, pixels.height,
         pixels.row_stride, pixels.rgba, pixels.byte_count};
     if (!upload(self.window_, self.artwork_, original)) return;
-    self.artwork_ready_ = true;
     (void)plainroot_ui_image_set_resource_v1(self.art_, self.artwork_, pixels.width, pixels.height);
     (void)plainroot_ui_image_set_resource_v1(self.large_art_, self.artwork_, pixels.width, pixels.height);
 
+    if (self.options_.background != PlayerBackground::blurred_artwork &&
+        self.options_.background != PlayerBackground::artwork_accent) {
+      self.redraw();
+      return;
+    }
+
     // Average small tiles before scaling up through the renderer's linear sampler.
     std::array<uint8_t, 8 * 8 * 4> softened{};
-    std::array<unsigned, 3> mean{};
+    std::array<unsigned, 3> total{}, minimum{255, 255, 255}, maximum{};
+    unsigned total_count = 0;
     for (unsigned y = 0; y < 8; ++y) for (unsigned x = 0; x < 8; ++x) {
       std::array<unsigned, 3> sum{};
       unsigned count = 0;
@@ -457,48 +506,108 @@ void Player::sync_artwork() {
           ++count;
         }
       auto* texel = softened.data() + (y*8+x)*4;
+      if (!count) continue;
       for (size_t c = 0; c < sum.size(); ++c) {
-        texel[c] = sum[c] / std::max(1u, count);
-        mean[c] += texel[c];
+        const unsigned component = sum[c] / count;
+        texel[c] = component;
+        total[c] += sum[c];
+        minimum[c] = std::min(minimum[c], component);
+        maximum[c] = std::max(maximum[c], component);
       }
-      texel[3] = count ? 255 : 0;
+      total_count += count;
+      texel[3] = 255;
     }
-    const plainroot_toolkit_image_data_v1 backdrop{sizeof(backdrop), 8, 8, 32, softened.data(), softened.size()};
-    if (self.options_.background == 3) self.blurred_ready_ = upload(self.window_, self.blurred_, backdrop);
-    self.artwork_color_ = {mean[0]/16320.0F, mean[1]/16320.0F, mean[2]/16320.0F, 1};
+    if (total_count) {
+      const auto normalized = [](const auto& channels, float scale) {
+        return Color{channels[0]/scale, channels[1]/scale, channels[2]/scale, 1};
+      };
+      self.artwork_color_ = normalized(total, total_count * 255.0F);
+      self.artwork_extrema_ = {normalized(minimum, 255), normalized(maximum, 255)};
+      const plainroot_toolkit_image_data_v1 backdrop{sizeof(backdrop), 8, 8, 32, softened.data(), softened.size()};
+      if (self.options_.background == PlayerBackground::blurred_artwork)
+        self.blurred_ready_ = upload(self.window_, self.blurred_, backdrop);
+    }
     self.redraw();
   }, this);
 }
 
-Color Player::accent(const plainroot_ui_theme_v1& theme) const {
+uint32_t Player::solid_foreground_role() const {
+  constexpr std::array roles{PLAINROOT_UI_COLOR_ON_SURFACE_V3, PLAINROOT_UI_COLOR_SCRIM_V3,
+                             PLAINROOT_UI_COLOR_PRIMARY_FIXED_V3, PLAINROOT_UI_COLOR_INVERSE_ON_SURFACE_V3};
+  uint32_t best = roles.front();
+  double best_contrast = 0;
+  for (const auto role : roles) {
+    const double ratio = contrast(*solid_color_, color(context_, role));
+    if (ratio >= 4.5) return role;
+    if (ratio > best_contrast) {
+      best_contrast = ratio;
+      best = role;
+    }
+  }
+  return best;
+}
+
+void Player::apply_solid_foreground(uint32_t role) {
+  plainroot_ui_style_rule_v1 rule{};
+  rule.struct_size = sizeof(rule);
+  rule.widget_role = PLAINROOT_UI_WIDGET_LABEL;
+  rule.declarations = {sizeof(rule.declarations), PLAINROOT_UI_STYLE_TEXT_COLOR_ROLE, role, 0};
+  if (plainroot_ui_context_set_style_rules_v1(context_, &rule, 1) == PLAINROOT_UI_RESULT_OK) {
+    solid_foreground_ = role;
+    redraw();
+  }
+}
+
+Color Player::background_color(const plainroot_ui_theme_v1& theme) const {
   const auto surface = color(theme, PLAINROOT_UI_COLOR_CANVAS);
-  if (!visualizer_options_.accent_color.empty()) return rgb(visualizer_options_.accent_color);
-  if (options_.background == 4 && artwork_ready_ && contrast(artwork_color_, surface) >= 4.5)
-    return artwork_color_;
-  return color(theme, PLAINROOT_UI_COLOR_ACCENT);
+  switch (options_.background) {
+    case PlayerBackground::solid:
+      return solid_color_.value_or(color(context_, PLAINROOT_UI_COLOR_SURFACE_CONTAINER_HIGH_V3));
+    case PlayerBackground::blurred_artwork:
+      if (blurred_ready_) return surface;
+      break;
+    case PlayerBackground::artwork_accent:
+      break;
+    default:
+      return surface;
+  }
+  // Keep distinct theme surfaces when a player has no usable cover art.
+  const bool cover_accent = options_.background == PlayerBackground::artwork_accent;
+  const auto tint = cover_accent ? artwork_color_.value_or(color(context_, PLAINROOT_UI_COLOR_PRIMARY_CONTAINER_V3))
+                                 : color(context_, PLAINROOT_UI_COLOR_SECONDARY_CONTAINER_V3);
+  return mix(surface, tint, background_weight(surface, {tint, tint}, theme, cover_accent && artwork_color_ ? .66F : 1));
+}
+
+Color Player::accent(const plainroot_ui_theme_v1& theme) const {
+  const auto surface = background_color(theme);
+  const auto ink = color(context_, solid_foreground_.value_or(PLAINROOT_UI_COLOR_ON_SURFACE_V3));
+  const auto primary = color(theme, PLAINROOT_UI_COLOR_ACCENT);
+  if (options_.background == PlayerBackground::artwork_accent && artwork_color_ &&
+      contrast(*artwork_color_, surface) >= 3.0) return *artwork_color_;
+  return contrast(primary, surface) >= 3.0 ? primary : ink;
 }
 
 int Player::paint_background(const plainroot_ui_rect_v1& bounds, const plainroot_ui_theme_v1& theme,
                              plainroot_render_command_list_v2* commands) {
-  if (options_.background == 1) return 1;
-  const render::Rect area{bounds.x,bounds.y,bounds.width,bounds.height};
+  if (options_.background == PlayerBackground::transparent) return 1;
+  if (solid_color_ && !foreground_idle_ && solid_foreground_ != solid_foreground_role()) {
+    // Theme changes can affect the available foreground roles. Update the
+    // stylesheet after the current render callback has finished.
+    foreground_idle_ = g_idle_add([](void* data) -> gboolean {
+      auto& player = *static_cast<Player*>(data);
+      player.foreground_idle_ = 0;
+      player.apply_solid_foreground(player.solid_foreground_role());
+      return G_SOURCE_REMOVE;
+    }, this);
+  }
+  const render::Rect area{bounds.x, bounds.y, bounds.width, bounds.height};
   Canvas2D canvas(commands, area);
-  auto surface = color(theme, PLAINROOT_UI_COLOR_CANVAS);
-  if (options_.background == 2 && !options_.background_color.empty()) {
-    const auto custom = rgb(options_.background_color);
-    // Keep the foreground legible on user colors by mixing in the theme surface.
-    const auto ink = color(theme, PLAINROOT_UI_COLOR_TEXT_PRIMARY);
-    for (float weight : {1.0F, .75F, .5F, .25F}) {
-      const Color mixed{surface.red*(1-weight) + custom.red*weight, surface.green*(1-weight) + custom.green*weight,
-                        surface.blue*(1-weight) + custom.blue*weight, 1};
-      if (contrast(ink, mixed) >= 4.5) { surface = mixed; break; }
-    }
-  }
-  if (options_.background == 3 && blurred_ready_) {
-    canvas.draw_image(blurred_, area);
-    surface.alpha = .88F;
-  }
+  const auto surface = background_color(theme);
   canvas.fill_rect(area, surface, blurred_ready_ ? 0 : theme.control_radius);
+  if (blurred_ready_) {
+    const float weight = background_weight(surface, artwork_extrema_, theme, .8F);
+    canvas.draw_image(blurred_, area, {1, 1, 1, weight});
+  }
   return canvas.finish();
 }
 
@@ -514,7 +623,7 @@ int Player::paint_control(const Control& control, const plainroot_ui_rect_v1& bo
   if (!icons_[index]) return 1;
   Canvas2D canvas(commands, {bounds.x,bounds.y,bounds.width,bounds.height});
   const auto tint = control.action == MediaAction::playback || shuffle || repeat
-      ? accent(theme) : color(theme, PLAINROOT_UI_COLOR_TEXT_PRIMARY);
+      ? accent(theme) : color(context_, solid_foreground_.value_or(PLAINROOT_UI_COLOR_ON_SURFACE_V3));
   canvas.draw_image(icons_[index], {bounds.x + (bounds.width-22)/2, bounds.y + (bounds.height-22)/2, 22, 22}, tint);
   return canvas.finish();
 }

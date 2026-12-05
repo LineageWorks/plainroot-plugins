@@ -274,7 +274,8 @@ static void read_settings(Widget& widget, const json_t* settings) {
           ? 24 : integer(settings, "bar_count", 1, 1024);
       if (widget.kind == Kind::player) {
         auto& player = widget.player;
-        if (json_object_get(settings, "background")) player.background = read_option(settings, "background", player_backgrounds);
+        if (json_object_get(settings, "background"))
+          player.background = static_cast<PlayerBackground>(read_option(settings, "background", player_backgrounds));
         if (json_object_get(settings, "visualizer")) player.visualizer = read_option(settings, "visualizer", player_visualizers);
         if (json_object_get(settings, "sample_count")) player.sample_count = integer(settings, "sample_count", 2, 2048);
         if (json_object_get(settings, "visualizer_width")) player.visualizer_width = integer(settings, "visualizer_width", 0, 4096);
@@ -578,7 +579,7 @@ bool save_settings(const fs::path& source, const fs::path& destination,
         if (!values) break;
         if (widget.kind == Kind::player) {
           const auto& player = widget.player;
-          set("background", json_string(player_backgrounds.at(player.background).data()));
+          set("background", json_string(player_backgrounds.at(static_cast<size_t>(player.background)).data()));
           set("visualizer", json_string(player_visualizers.at(player.visualizer).data()));
           set("sample_count", json_integer(player.sample_count));
           set("visualizer_width", json_integer(player.visualizer_width));

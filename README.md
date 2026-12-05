@@ -201,9 +201,12 @@ streams and other items with an unknown duration have no seek bar.
 
 The compact widget keeps the transport controls. Wider layouts add track
 details and cover art, and tall layouts can give the cover its own row.
-Player settings offer theme color, transparency, a custom solid color, a
-blurred cover, or cover-derived accents. A neutral album placeholder appears
-until artwork is available. [Player artwork credits](packages/player/CREDITS.md)
+Player settings offer a system background, transparency, and three additional
+backgrounds. **Solid** uses the entered hex color or a raised theme surface if
+left blank. **Blurred cover** uses softened album art. **Cover accent** tints
+the whole background with a color sampled from the cover. Both cover modes use
+theme colors when artwork is unavailable. The cover itself shows a neutral
+placeholder until artwork loads. [Player artwork credits](packages/player/CREDITS.md)
 
 The optional sound visualizer uses the standalone widget's Bars, Wave, Wave
 Line, and Spectrum Waves views. It can sit inline, below the metadata, or

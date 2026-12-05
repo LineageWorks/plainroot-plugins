@@ -37,7 +37,10 @@ class Player final {
                     plainroot_render_command_list_v2*);
   int paint_visualizer(const plainroot_ui_rect_v1&, const plainroot_ui_theme_v1&,
                        plainroot_render_command_list_v2*);
+  render::Color background_color(const plainroot_ui_theme_v1&) const;
   render::Color accent(const plainroot_ui_theme_v1&) const;
+  uint32_t solid_foreground_role() const;
+  void apply_solid_foreground(uint32_t role);
 
   PlayerOptions options_;
   VisualizerOptions visualizer_options_;
@@ -55,8 +58,11 @@ class Player final {
   plainroot_render_image_id placeholder_{}, artwork_{}, blurred_{};
   std::string artwork_uri_;
   GCancellable* artwork_cancel_{};
-  render::Color artwork_color_{};
-  bool artwork_ready_{}, blurred_ready_{};
+  std::optional<render::Color> solid_color_, artwork_color_;
+  std::array<render::Color, 2> artwork_extrema_{};
+  bool blurred_ready_{};
+  std::optional<uint32_t> solid_foreground_;
+  unsigned foreground_idle_{};
   int width_{160}, height_{48};
   bool updating_{}, stacked_{}, motion_allowed_ = true, frame_allowed_ = true, audio_pending_{};
   unsigned position_timer_{}, seek_timer_{}, activity_{};

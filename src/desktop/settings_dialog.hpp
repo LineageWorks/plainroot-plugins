@@ -38,7 +38,8 @@ class SettingsDialog final {
                  std::string_view value, uint32_t limit, bool ltr,
                  std::string_view hint = {}, plainroot_ui_value_changed_fn changed = nullptr);
   bool choice(plainroot_ui_widget* form, size_t index, std::string_view label,
-              std::initializer_list<std::string_view> items, size_t selected);
+              std::initializer_list<std::string_view> items, size_t selected,
+              plainroot_ui_value_changed_fn changed = nullptr);
   bool add_clock_format(plainroot_ui_widget* form, const Widget& widget);
   bool add_visualizer_fields(plainroot_ui_widget* form, const VisualizerOptions& options, bool player);
   bool add_audio_source(std::optional<VisualizerSource> source, std::string_view name);
@@ -46,6 +47,7 @@ class SettingsDialog final {
   void append_audio_sources(const plainroot_audio_source_list* sources);
   void select_audio_source(plainroot_ui_widget* item);
   void update_visualizer_fields();
+  void update_player_background();
   bool add_location_field(plainroot_ui_widget* form, const Widget& widget);
   void location_changed();
   void show_places(Geocoding::Results results);
