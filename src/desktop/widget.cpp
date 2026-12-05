@@ -118,7 +118,7 @@ Bindings clock_state(const Widget& widget, Resources& resources, const std::tm& 
     const bool seconds = widget.clock_appearance->seconds;
     auto time = localized_clock_time(local, widget.time_format == "12h", seconds);
     inputs["localized_time"] = time.text;
-    resources.clock_art.update(std::move(time));
+    resources.clock_art.update(std::move(time), local.tm_hour);
     resources.clock_data[2].number_value = resources.analog ?
         local.tm_hour * 60 + local.tm_min + (seconds ? local.tm_sec / 60.0 : 0) : -1;
   }

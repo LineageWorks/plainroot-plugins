@@ -49,7 +49,8 @@ int main(int argc, char** argv) {
     const auto& second = find_widget(added.widgets, added.id);
     const auto center = resolve_bounds(second, 390, 844);
     require(added.widgets.size() == 2 && added.id == "clock-2" && second.output == "eDP-1" &&
-            second.time_format == "24h" && 2 * center.x + center.width == 390 &&
+            second.time_format == "24h" && second.clock_appearance &&
+            clock_backgrounds.at(second.clock_appearance->background) == "time-of-day" && 2 * center.x + center.width == 390 &&
             2 * center.y + center.height >= 843, "adding a second clock centers it at its minimum size");
     const auto original = read_layout(argv[1]);
     const auto weather = prepare_widget(original, PLAINROOT_PLUGINS_WIDGET_WEATHER, "DP-2", 768, 1024);
@@ -66,9 +67,14 @@ int main(int argc, char** argv) {
     auto settings_revision = original;
     const auto configured = temporary.path / "settings/desktop.json";
     auto clock_settings = clock;
-    require(clock_settings.clock_appearance == ClockAppearance{}, "legacy clock defaults to digital and theme background");
+    const auto automatic = clock_settings.clock_appearance.value().background;
+    require(clock_background_for_hour(automatic, 4) == "night" &&
+            clock_background_for_hour(automatic, 5) == "sunrise" &&
+            clock_background_for_hour(automatic, 7) == "daylight" &&
+            clock_background_for_hour(automatic, 18) == "sunset" &&
+            clock_background_for_hour(automatic, 20) == "night", "the preset clock follows the local hour");
     clock_settings.time_format = "12h";
-    clock_settings.clock_appearance = ClockAppearance{true, "#4571BA", 0, 7, 2, 3, true};
+    clock_settings.clock_appearance = ClockAppearance{true, "#4571BA", 0, 7, 2, automatic, true};
     require(save_settings(argv[1], configured, settings_revision, clock_settings),
             "editing the preset creates the user's layout");
     require(!save_settings(configured, configured, settings_revision, clock_settings),
@@ -129,6 +135,7 @@ int main(int argc, char** argv) {
     const auto old = load_config(legacy).front();
     require(!old.bounds_percent && resolve_bounds(old, 1000, 500) == Bounds{20, 10, 200, 100},
             "existing pixel-based configurations load");
+    require(old.clock_appearance == ClockAppearance{}, "legacy clock defaults to digital and theme background");
     auto revision = read_layout(legacy);
     const auto destination = temporary.path / "config/desktop.json";
     save_bounds(legacy, destination, revision, old.id, to_percent({40, 30, 220, 110}, 1000, 500));

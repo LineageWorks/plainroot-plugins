@@ -7,7 +7,7 @@
       "widget": "clock",
       "output": "default",
       "bounds_percent": { "x": 1.76, "y": 3.125, "width": 14.93, "height": 13.02 },
-      "settings": { "time_format": "24h" }
+      "settings": { "time_format": "24h", "background": "time-of-day" }
     },
     {
       "id": "weather",

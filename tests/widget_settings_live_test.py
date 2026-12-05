@@ -113,7 +113,8 @@ def main():
             enter_number("4", "5")
             key("tab", "tab", "tab", "tab", "enter", "tab", "tab", "enter")
             wait_for(lambda: settings(0) == {"time_format": "12h", "clock_style": "analog",
-                                             "background_opacity_percent": 45, "show_seconds": True}, "Clock appearance did not save")
+                                             "background_opacity_percent": 45, "show_seconds": True,
+                                             "background": "time-of-day"}, "Clock appearance did not save")
             wait_for(lambda: stacked() and screenshot(output).crop(time_area).tobytes() != before_time,
                      "Clock format did not redraw")
             assert pid(clock) == old_clock, "Clock format change restarted its package worker"

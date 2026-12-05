@@ -21,7 +21,7 @@ class ClockArt {
               plainroot_ui_widget* panel, plainroot_ui_widget* time_view);
   void ready(plainroot_toolkit_window* window);
   void configure(const ClockAppearance& appearance);
-  void update(ClockTime time);
+  void update(ClockTime time, int local_hour);
   void provide_frame(plainroot_canvas_lua_context_v1& frame);
   std::string_view digits() const { return segmented_ ? std::string_view(time_.digits) : ""; }
   bool shows_period() const { return segmented_ && !time_.period.empty(); }
@@ -42,6 +42,8 @@ class ClockArt {
   std::filesystem::path directory_;
   ClockAppearance appearance_;
   ClockTime time_;
+  int local_hour_{};
+  std::string_view backdrop_{"color"};
   bool segmented_{}, segments_loaded_{};
 };
 }

@@ -488,7 +488,8 @@ bool SettingsDialog::add_clock_format(plainroot_ui_widget* form, const Widget& w
       choice(form, 4, tr("Analog dial"), {tr("Minimal"), tr("Classic"), tr("Precision"), tr("Outline"), tr("Modern"),
           tr("Roman"), tr("Industrial"), tr("Railway"), tr("Modern ring"), tr("Minimal dots")}, clock.dial) &&
       choice(form, 5, tr("Digital digits"), {"DSEG7", tr("Outline"), tr("Solid"), tr("Seven-segment")}, clock.digits) &&
-      choice(form, 6, tr("Background illustration"), {tr("None"), tr("Sunrise"), tr("Daylight"), tr("Sunset"), tr("Night")}, clock.background);
+      choice(form, 6, tr("Background illustration"), {tr("None"), tr("Follow time of day"),
+          tr("Sunrise"), tr("Daylight"), tr("Sunset"), tr("Night")}, clock.background);
   if (!added) return false;
   const std::string_view seconds = tr("Show seconds");
   auto* toggle = plainroot_ui_switch_create_v1(context_, seconds.data(), seconds.size(), clock.seconds, 0, nullptr, nullptr);

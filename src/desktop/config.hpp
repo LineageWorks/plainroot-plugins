@@ -48,7 +48,17 @@ struct BoundsPercent {
 inline constexpr std::array<std::string_view, 10> clock_dials{
     "minimal", "classic", "precision", "outline", "modern", "roman", "industrial", "railway", "modern-ring", "minimal-dot"};
 inline constexpr std::array<std::string_view, 4> clock_digits{"dseg", "segment-outline", "segment-solid", "seven-segment"};
-inline constexpr std::array<std::string_view, 5> clock_backgrounds{"color", "sunrise", "daylight", "sunset", "night"};
+inline constexpr std::array<std::string_view, 6> clock_backgrounds{
+    "color", "time-of-day", "sunrise", "daylight", "sunset", "night"};
+
+constexpr std::string_view clock_background_for_hour(size_t background, int local_hour) {
+  const auto selected = clock_backgrounds.at(background);
+  if (selected != "time-of-day") return selected;
+  if (local_hour < 5 || local_hour >= 20) return "night";
+  if (local_hour < 7) return "sunrise";
+  if (local_hour < 18) return "daylight";
+  return "sunset";
+}
 
 struct ClockAppearance {
   bool analog = false;

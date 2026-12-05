@@ -431,3 +431,6 @@ msgstr "Завтра  %s / %s · вероятность дождя %s"
 
 msgid "Show seconds"
 msgstr "Показывать секунды"
+
+msgid "Follow time of day"
+msgstr "По времени суток"

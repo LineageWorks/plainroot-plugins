@@ -431,3 +431,6 @@ msgstr "Morgen  %s / %s · %s Regenrisiko"
 
 msgid "Show seconds"
 msgstr "Sekunden anzeigen"
+
+msgid "Follow time of day"
+msgstr "Nach Tageszeit"

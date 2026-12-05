@@ -111,8 +111,10 @@ The dial, hands and digital digits recolor when the active desktop theme changes
 Select a background color or leave the field blank to follow the theme. Background
 opacity ranges from 0% to 100%. Each clock saves its own settings. The digital
 face supports 12- and 24-hour time. Enable **Show seconds** for a stepped
-second hand or a digital seconds field. Choose **Background illustration** for a
-sunrise, daylight, sunset, or night landscape. [Clock artwork and license](packages/clock/art/CREDITS.md)
+second hand or a digital seconds field. New clocks default to **Follow time of day**
+under **Background illustration**. It uses local hours for sunrise (05:00),
+daylight (07:00), sunset (18:00), and night (20:00). Choose a fixed landscape or
+**None** to use just the background color. [Clock artwork and license](packages/clock/art/CREDITS.md)
 In Weather settings, type at least two characters of a city or postal code in
 Location, then choose a match and save. Matches come from Open-Meteo’s
 [geocoding API](https://open-meteo.com/en/docs/geocoding-api) using GeoNames data.
@@ -163,8 +165,9 @@ placement. Cancel leaves its settings as they were.
 Clock layout settings accept `clock_style` (`digital` or `analog`),
 `background_color` (`#RRGGBB`), and `background_opacity_percent` (0–100).
 Use `dial` for the analog design, `digits` for the digital design, `background`
-for the illustration and `show_seconds` for second ticks. Existing layouts
-default to DSEG7 with the theme background at full opacity. Maintainers can
+for the illustration (`time-of-day` for automatic switching), and `show_seconds`
+for second ticks. Layouts without a background setting use the background color.
+Maintainers can
 refresh the bundled SVGs with `python3 tools/import-clock-art.py /path/to/plainroot-art`.
 The clock package includes DSEG7 Classic Regular v0.46 and its SIL Open Font
 License. [DSEG upstream](https://github.com/keshikan/DSEG/releases/tag/v0.46)

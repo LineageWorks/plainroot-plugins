@@ -62,6 +62,7 @@ void ClockArt::ready(plainroot_toolkit_window* window) {
 
 void ClockArt::configure(const ClockAppearance& appearance) {
   appearance_ = appearance;
+  backdrop_ = clock_background_for_hour(appearance_.background, local_hour_);
   if (window_) load();
   update_labels();
 }
@@ -80,9 +81,9 @@ void ClockArt::load() {
     image = {sizeof(image), name.data(), static_cast<uint32_t>(name.size()), texture.id};
     return true;
   };
-  if (appearance_.background)
+  if (appearance_.background_opacity_percent > 0 && backdrop_ != "color")
     layer(0, "backdrop", std::filesystem::path("backgrounds") /
-          (std::string(clock_backgrounds.at(appearance_.background)) + ".svg"), 640, 480);
+          (std::string(backdrop_) + ".svg"), 640, 480);
   if (appearance_.analog) {
     const auto dir = std::filesystem::path("analog");
     const auto dial = clock_dials.at(appearance_.dial);
@@ -98,7 +99,13 @@ void ClockArt::load() {
   }
 }
 
-void ClockArt::update(ClockTime time) {
+void ClockArt::update(ClockTime time, int local_hour) {
+  local_hour_ = local_hour;
+  const auto backdrop = clock_background_for_hour(appearance_.background, local_hour_);
+  if (backdrop != backdrop_) {
+    backdrop_ = backdrop;
+    if (window_ && appearance_.background_opacity_percent > 0) load();
+  }
   time_ = std::move(time);
   update_labels();
 }

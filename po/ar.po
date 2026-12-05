@@ -431,3 +431,6 @@ msgstr "غدًا  %s / %s · احتمال المطر %s"
 
 msgid "Show seconds"
 msgstr "إظهار الثواني"
+
+msgid "Follow time of day"
+msgstr "حسب وقت اليوم"
