@@ -270,12 +270,17 @@ void build_view(const Widget& widget, Resources& resources,
                                          &view_options, &resources.view, error.data(), error.size()) !=
       PLAINROOT_TOOLKIT_LUA_RESULT_OK)
     throw std::runtime_error(error.data());
-  if (widget.kind == Kind::weather || widget.clock_appearance) {
+  if (widget.kind == Kind::weather) {
     if (resources.app)
       (void)plainroot_toolkit_application_follow_active_theme_v1(resources.app, resources.context, nullptr, 0);
-    if (widget.kind == Kind::weather) resources.weather_art.emplace().attach(widget, panel);
+    resources.weather_art.emplace().attach(widget, panel);
   }
-  if (widget.clock_appearance) attach_clock_canvas(widget, resources, panel);
+  if (widget.clock_appearance) {
+    if (resources.app)
+      (void)plainroot_toolkit_application_follow_theme_target_v1(
+          resources.app, resources.context, "org.plainroot.clock", nullptr, 0);
+    attach_clock_canvas(widget, resources, panel);
+  }
 }
 
 }

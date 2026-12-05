@@ -30,7 +30,7 @@ core_dep = dependency('plainroot-core', version: '>= 0.3.0')
 ui_dep = dependency('plainroot-ui', version: '>= 0.28.0')
 config_dep = dependency('plainroot-config', version: '>= 0.2.1')
 i18n_dep = dependency('plainroot-i18n', version: '>= 0.1.0')
-toolkit_dep = dependency('plainroot-toolkit', version: '>= 0.31.0')
+toolkit_dep = dependency('plainroot-toolkit', version: '>= 0.32.0')
 toolkit_lua_dep = dependency('plainroot-toolkit-lua')
 toolkit_canvas_dep = dependency('plainroot-toolkit-lua-canvas')
 image_dep = dependency('plainroot-image')
@@ -110,7 +110,10 @@ weather_service_tests = executable(
 test('Weather forecast sharing, cancellation, and cache limits', find_program('python3'),
      args: [files('tests/weather_service_fixture.py'), weather_service_tests])
 
-install_subdir('packages', install_dir: plugin_data_dir)
+install_subdir('packages', install_dir: plugin_data_dir,
+               exclude_files: ['clock/theme-generator.json'])
+install_data('packages/clock/theme-generator.json', rename: 'generator.json',
+             install_dir: get_option('datadir') / 'plainroot/appearance/generators/org.plainroot.clock')
 install_data('config/org.plainroot.Weather.desktop', install_dir: get_option('datadir') / 'applications')
 hicolor = get_option('datadir') / 'icons/hicolor/scalable'
 install_data('packages/weather/icons/plainroot-weather.svg', 'icons/plainroot-weather-symbolic.svg', install_dir: hicolor / 'apps')

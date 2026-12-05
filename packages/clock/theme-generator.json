@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "ui_colors": {
+    "primary": "tertiary",
+    "on_primary": "on_tertiary"
+  }
+}
