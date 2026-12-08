@@ -1,3 +1,10 @@
+/**
+ * @file
+ * @brief Widget-host implementation helpers for resolving media artwork.
+ *
+ * This detail header supports the widget host's media implementation.
+ */
+
 #pragma once
 
 #include <gio/gio.h>

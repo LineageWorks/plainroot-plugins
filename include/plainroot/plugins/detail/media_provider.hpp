@@ -1,3 +1,10 @@
+/**
+ * @file
+ * @brief Widget-host implementation types for media player state and playback commands.
+ *
+ * This detail header supports the widget host's media implementation.
+ */
+
 #pragma once
 
 #include <gio/gio.h>
