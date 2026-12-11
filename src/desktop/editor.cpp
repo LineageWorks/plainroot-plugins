@@ -49,6 +49,7 @@ void log_placement_failure(const std::exception& error) {
 struct Layer {
   Context context{nullptr, plainroot_ui_context_destroy};
   const SavePlacement* save = nullptr;
+  const ApplyPlacementHistory* apply_history = nullptr;
   const RemoveWidget* remove = nullptr;
   const ConfigureWidget* configure = nullptr;
   std::atomic<bool>* dialog_or_restack = nullptr;
@@ -58,6 +59,7 @@ struct Layer {
   bool rtl = false;
   int width{}, height{};
   std::vector<Widget> widgets;
+  std::string output;
   std::string selected;
   size_t hovered = no_selection;
   ActionHit action_hovered, action_pressed;
@@ -124,8 +126,19 @@ struct Layer {
   void commit(Widget& widget, Bounds before, Bounds after) {
     if (before == after) return;
     const auto geometry = edited_percent(widget, before, after, width, height);
-    (*save)(widget.id, geometry);
+    (*save)(output, widget.id, geometry);
     widget.bounds_percent = geometry;
+  }
+
+  bool restore_placement(HistoryAction action) {
+    if (dialog.open() || drag || !pending_placements.empty() || action_pressed.index != no_selection)
+      return false;
+    const auto restored = (*apply_history)(output, action, widgets);
+    if (!restored) return false;
+    const auto index = index_of(restored->id);
+    widgets[index].set_placement(restored->bounds);
+    select(index);
+    return true;
   }
 
   void queue_placement(const WidgetDrag& current, Bounds after) {
@@ -446,6 +459,16 @@ void configure_selected(void* data, plainroot_toolkit_application*, plainroot_to
     layer.configure_at(selected);
 }
 
+template <HistoryAction Action>
+void placement_history(void* data, plainroot_toolkit_application*, plainroot_toolkit_window* window, const char*) {
+  auto& layer = *static_cast<Layer*>(data);
+  try {
+    if (layer.restore_placement(Action)) plainroot_toolkit_window_request_redraw(window);
+  } catch (const std::exception& error) {
+    log_placement_failure(error);
+  }
+}
+
 void input_presence(void* data, plainroot_toolkit_window* window, uint32_t present) {
   auto& layer = *static_cast<Layer*>(data);
   if (!present && layer.cancel_interaction()) plainroot_toolkit_window_request_redraw(window);
@@ -472,7 +495,7 @@ void escape(void* data, plainroot_toolkit_application* app, plainroot_toolkit_wi
 }
 
 void run_editor(const std::vector<Widget>& widgets, const std::string& selected,
-                const SavePlacement& save, const RemoveWidget& remove,
+                const SavePlacement& save, const ApplyPlacementHistory& apply_history, const RemoveWidget& remove,
                 const ConfigureWidget& configure, std::atomic<bool>& dialog_or_restack,
                 const std::function<void()>& ready, std::stop_token stop) {
   std::array<char, 512> error{};
@@ -495,6 +518,8 @@ void run_editor(const std::vector<Widget>& widgets, const std::string& selected,
     if (layer->widgets.empty()) continue;
     layer->select(layer->index_of(selected));
     layer->save = &save;
+    layer->apply_history = &apply_history;
+    layer->output = output.name[0] ? output.name : std::to_string(output.output_id);
     layer->remove = &remove;
     layer->configure = &configure;
     layer->dialog_or_restack = &dialog_or_restack;
@@ -503,7 +528,8 @@ void run_editor(const std::vector<Widget>& widgets, const std::string& selected,
     layer->context.reset(create_widget_ui_context());
     auto* root = plainroot_ui_box_create_v1(layer->context.get(), PLAINROOT_UI_AXIS_VERTICAL, 0.0F, 1.0F);
     const auto* name = tr("Desktop widget edit mode");
-    const auto* shortcut_hint = tr("Select a widget. Press F2 to open its settings or Delete to remove it.");
+    const auto* shortcut_hint = tr("Select a widget. Press F2 to open its settings or Delete to remove it. "
+                                   "Use Ctrl+Z to undo a move or resize and Ctrl+Shift+Z to redo it.");
     if (!root || plainroot_ui_context_set_root_v1(layer->context.get(), root) != PLAINROOT_UI_RESULT_OK ||
         plainroot_ui_widget_set_accessible_name_v1(root, name, std::strlen(name)) != PLAINROOT_UI_RESULT_OK ||
         plainroot_ui_widget_set_accessible_description_v1(root, shortcut_hint,
@@ -540,6 +566,11 @@ void run_editor(const std::vector<Widget>& widgets, const std::string& selected,
          PLAINROOT_TOOLKIT_KEY_DELETE, 0, 0, remove_selected, &saved},
         {sizeof(plainroot_toolkit_shortcut_v1), "configure-widget", tr("Widget settings"),
          PLAINROOT_TOOLKIT_KEY_F2, 0, 0, configure_selected, &saved},
+        {sizeof(plainroot_toolkit_shortcut_v1), "undo-widget-placement", tr("Undo widget placement"),
+         'z', PLAINROOT_TOOLKIT_SHORTCUT_CONTROL, 0, placement_history<HistoryAction::undo>, &saved},
+        {sizeof(plainroot_toolkit_shortcut_v1), "redo-widget-placement", tr("Redo widget placement"),
+         'z', PLAINROOT_TOOLKIT_SHORTCUT_CONTROL | PLAINROOT_TOOLKIT_SHORTCUT_SHIFT, 0,
+         placement_history<HistoryAction::redo>, &saved},
     };
     if (plainroot_toolkit_window_set_shortcuts_v1(window, shortcuts, std::size(shortcuts)) !=
         PLAINROOT_TOOLKIT_RESULT_OK)

@@ -1,5 +1,6 @@
 #include "../src/desktop/config.hpp"
 #include "../src/desktop/editor_geometry.hpp"
+#include "../src/desktop/placement_channel.hpp"
 #include <plainroot/plugins/client.h>
 
 #include <algorithm>
@@ -203,6 +204,25 @@ int main(int argc, char** argv) {
     require(migrated.time_format == "12h" && migrated.bounds_percent &&
             resolve_bounds(migrated, 1000, 500) == Bounds{40, 30, 220, 110}, "save preserves settings and round-trips geometry");
     require(resolve_bounds(migrated, 2000, 1000) == Bounds{80, 60, 440, 220}, "saved percentages scale to a different output");
+    save_bounds(destination, destination, revision, old.id, old.placement());
+    const auto restored = load_config(destination).front();
+    require(restored.placement() == old.placement() && restored.time_format == old.time_format &&
+            resolve_bounds(restored, 2000, 1000) == old.legacy_bounds,
+            "restoring placement recovers pixel bounds without changing settings");
+    save_bounds(destination, destination, revision, old.id, migrated.placement());
+    require(load_config(destination).front().placement() == migrated.placement(),
+            "redo recovers the exact percentage placement");
+
+    int channel[2];
+    require(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, channel) == 0, "create a worker placement channel");
+    for (const auto bounds : {migrated.placement(), old.placement()}) {
+      const WidgetUpdate update{WidgetUpdate::placement_changed, bounds, {}};
+      require(send(channel[0], &update, sizeof(update), 0) == sizeof(update), "write worker placement");
+    }
+    require(receive_placement(channel[1]) == old.placement(), "worker gets the latest placement in pixel form");
+    close(channel[1]);
+    close(channel[0]);
+
     std::ofstream(destination, std::ios::app) << '\n';
     try {
       save_bounds(destination, destination, revision, old.id, geometry);

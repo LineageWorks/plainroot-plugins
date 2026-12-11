@@ -181,8 +181,18 @@ msgstr "تعذّر فتح إعدادات الأداة"
 msgid "Could not save widget settings"
 msgstr "تعذّر حفظ إعدادات الأداة"
 
-msgid "Select a widget. Press F2 to open its settings or Delete to remove it."
-msgstr "حدّد أداة. اضغط على مفتاح F2 لفتح إعداداتها أو مفتاح الحذف لإزالتها."
+msgid ""
+"Select a widget. Press F2 to open its settings or Delete to remove it. "
+"Use Ctrl+Z to undo a move or resize and Ctrl+Shift+Z to redo it."
+msgstr ""
+"حدّد أداة. اضغط على مفتاح F2 لفتح إعداداتها أو مفتاح الحذف لإزالتها. "
+"استخدم Ctrl+Z للتراجع عن نقل الأداة أو تغيير حجمها، وCtrl+Shift+Z للإعادة."
+
+msgid "Undo widget placement"
+msgstr "التراجع عن تغيير موضع الأداة"
+
+msgid "Redo widget placement"
+msgstr "إعادة تغيير موضع الأداة"
 
 #: src/desktop/hyprland_edit_workspace.cpp:299
 msgid "Could not open the widget edit workspace."

@@ -579,7 +579,7 @@ int main(int argc, char** argv) {
     const auto now = std::chrono::steady_clock::now();
     if (preset) {
       if (const auto placement = desktop::receive_placement(placement_fd)) {
-        preset->bounds_percent = placement;
+        preset->set_placement(*placement);
         std::string error;
         if (runtime && !runtime->update_placement(*preset, &error))
           std::fprintf(stderr, "plainroot-audio-visualizer-overlay: unable to update placement: %s\n", error.c_str());

@@ -1,10 +1,11 @@
 #pragma once
 
-#include "config.hpp"
+#include "editor.hpp"
 #include "hyprland_edit_workspace.hpp"
 
 #include <atomic>
 #include <functional>
+#include <list>
 #include <map>
 #include <mutex>
 #include <set>
@@ -16,7 +17,7 @@ namespace plainroot::plugins::desktop {
 
 struct LayoutChanges {
   std::filesystem::path config;
-  std::map<std::string, BoundsPercent> widgets;
+  std::map<std::string, PlacementBounds> widgets;
   std::map<std::string, Widget> placed;
   std::set<std::string> removed;
   std::map<std::string, Widget> reconfigured;
@@ -47,8 +48,20 @@ class EditSession final {
   void start_editor(const std::vector<Widget>& widgets, const std::string& selected = {});
   bool remove(const std::string& id);
   void configure(const Widget& settings);
-  void save(const std::string& id, BoundsPercent bounds);
+  void save(const std::string& output, const std::string& id, BoundsPercent bounds);
+  std::optional<PlacementUpdate> apply_history(const std::string& output, HistoryAction action,
+                                               std::span<const Widget> visible_widgets);
+  void persist_placement(Widget& widget, PlacementBounds bounds);
   void notify_supervisor() const;
+
+  struct PlacementChange {
+    std::string id;
+    PlacementBounds before, after;
+  };
+
+  struct PlacementHistory {
+    std::list<PlacementChange> undo, redo;
+  };
 
   std::mutex mutex_;
   std::filesystem::path config_, destination_;
@@ -62,7 +75,8 @@ class EditSession final {
   std::set<std::string> removed_;
   std::map<std::string, Widget> reconfigured_;
   std::atomic<bool> dialog_or_restack_{false};
-  std::map<std::string, BoundsPercent> modified_;
+  std::map<std::string, PlacementBounds> modified_;
+  std::map<std::string, PlacementHistory> placement_history_;
   std::atomic<bool> enabled_{false};
   bool widgets_enabled_ = true;
   bool shutdown_requested_ = false;

@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace plainroot::plugins::desktop {
@@ -43,7 +44,10 @@ struct Bounds {
 
 struct BoundsPercent {
   double x{}, y{}, width{}, height{};
+  bool operator==(const BoundsPercent&) const = default;
 };
+
+using PlacementBounds = std::variant<Bounds, BoundsPercent>;
 
 inline constexpr std::array<std::string_view, 10> clock_dials{
     "minimal", "classic", "precision", "outline", "modern", "roman", "industrial", "railway", "modern-ring", "minimal-dot"};
@@ -112,6 +116,20 @@ struct Widget {
   PlayerOptions player;
   std::filesystem::path service_script, widget_script;
   std::filesystem::path package;
+
+  PlacementBounds placement() const {
+    if (bounds_percent) return *bounds_percent;
+    return legacy_bounds;
+  }
+
+  void set_placement(PlacementBounds geometry) {
+    if (const auto* relative = std::get_if<BoundsPercent>(&geometry)) {
+      bounds_percent = *relative;
+    } else {
+      legacy_bounds = std::get<Bounds>(geometry);
+      bounds_percent.reset();
+    }
+  }
 };
 
 struct WidgetAddition {
@@ -141,6 +159,6 @@ bool save_settings(const std::filesystem::path& source, const std::filesystem::p
 void save_removal(const std::filesystem::path& source, const std::filesystem::path& destination,
                   std::string& revision, const std::string& id);
 void save_bounds(const std::filesystem::path& source, const std::filesystem::path& destination,
-                 std::string& revision, const std::string& id, BoundsPercent bounds);
+                 std::string& revision, const std::string& id, PlacementBounds bounds);
 
 }

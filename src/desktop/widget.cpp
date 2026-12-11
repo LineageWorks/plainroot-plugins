@@ -394,7 +394,7 @@ struct PlacementWatch {
 
   void update(const WidgetUpdate& update) {
     if (update.changes & WidgetUpdate::placement_changed) {
-      widget.bounds_percent = update.bounds;
+      widget.set_placement(update.bounds);
       const auto next = resolve_bounds(widget, width, height);
       (void)set_widget_bounds(resources, bounds, next);
     }

@@ -1,6 +1,5 @@
 #include "edit_session.hpp"
 
-#include "editor.hpp"
 #include "localization.hpp"
 #include "../edit_protocol.h"
 
@@ -11,6 +10,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <future>
+#include <iterator>
 #include <memory>
 #include <stdexcept>
 #include <sys/eventfd.h>
@@ -43,6 +43,7 @@ void EditSession::set_enabled(bool enabled) {
   if (enabled && enabled_) return;
   stop_editor();
   workspace_.leave();
+  placement_history_.clear();
   if (!enabled) return;
   if (!widgets_enabled_) throw std::runtime_error("desktop widgets are disabled");
   if (destination_.empty()) throw std::runtime_error("no user configuration directory is available");
@@ -64,7 +65,12 @@ void EditSession::start_editor(const std::vector<Widget>& widgets, const std::st
   editor_ = std::jthread([this, snapshot = widgets, selected, startup = std::move(startup)](std::stop_token stop) mutable {
     bool started = false;
     try {
-      run_editor(snapshot, selected, [this](const auto& id, auto bounds) { save(id, bounds); },
+      run_editor(snapshot, selected, [this](const auto& output, const auto& id, auto bounds) {
+                   save(output, id, bounds);
+                 },
+                 [this](const auto& output, auto action, auto widgets) {
+                   return apply_history(output, action, widgets);
+                 },
                  [this](const auto& id) { return remove(id); },
                  [this](const auto& widget) { configure(widget); }, dialog_or_restack_, [&] {
         started = true;
@@ -89,7 +95,10 @@ void EditSession::place_widget(uint32_t type, const std::string& output) {
     throw std::runtime_error("the requested output is unavailable");
   const bool was_editing = enabled();
   stop_editor();
-  if (!was_editing) workspace_.leave();
+  if (!was_editing) {
+    workspace_.leave();
+    placement_history_.clear();
+  }
   try {
     std::lock_guard lock(mutex_);
     auto next = prepare_widget(revision_, type, output, bounds.width, bounds.height);
@@ -143,15 +152,53 @@ void EditSession::set_widgets_enabled(bool enabled) {
   widgets_enabled_ = enabled;
 }
 
-void EditSession::save(const std::string& id, BoundsPercent bounds) {
-  std::lock_guard lock(mutex_);
-  auto widget = std::find_if(widgets_.begin(), widgets_.end(), [&](const auto& item) { return item.id == id; });
-  if (widget == widgets_.end()) throw std::runtime_error("unknown widget instance: " + id);
-  save_bounds(config_, destination_, revision_, id, bounds);
-  config_ = destination_;
-  widget->bounds_percent = bounds;
-  modified_.insert_or_assign(id, bounds);
+void EditSession::persist_placement(Widget& widget, PlacementBounds bounds) {
+  auto saved_path = destination_;
+  auto pending = modified_;
+  pending.insert_or_assign(widget.id, bounds);
+  save_bounds(config_, destination_, revision_, widget.id, bounds);
+  config_.swap(saved_path);
+  widget.set_placement(bounds);
+  modified_.swap(pending);
   notify_supervisor();
+}
+
+void EditSession::save(const std::string& output, const std::string& id, BoundsPercent bounds) {
+  std::lock_guard lock(mutex_);
+  auto widget = std::ranges::find(widgets_, id, &Widget::id);
+  if (widget == widgets_.end()) throw std::runtime_error("unknown widget instance: " + id);
+  const auto before = widget->placement();
+  if (before == PlacementBounds{bounds}) return;
+  auto& history = placement_history_[output];
+  std::list<PlacementChange> committed;
+  committed.emplace_back(id, before, bounds);
+  persist_placement(*widget, bounds);
+  history.redo.clear();
+  history.undo.splice(history.undo.end(), committed);
+}
+
+std::optional<PlacementUpdate> EditSession::apply_history(const std::string& output, HistoryAction action,
+                                                         std::span<const Widget> visible_widgets) {
+  std::lock_guard lock(mutex_);
+  const auto scope = placement_history_.find(output);
+  if (scope == placement_history_.end()) return std::nullopt;
+  auto& history = scope->second;
+  const bool undo = action == HistoryAction::undo;
+  auto& from = undo ? history.undo : history.redo;
+  auto& to = undo ? history.redo : history.undo;
+  // An output change can relocate a widget whose configured output is "default".
+  while (!from.empty() && std::ranges::find(visible_widgets, from.back().id, &Widget::id) == visible_widgets.end())
+    from.pop_back();
+  if (from.empty()) return std::nullopt;
+  const auto& change = from.back();
+  const auto widget = std::ranges::find(widgets_, change.id, &Widget::id);
+  const auto& expected = undo ? change.after : change.before;
+  if (widget == widgets_.end() || widget->placement() != expected)
+    throw std::runtime_error("widget placement changed since the history entry was saved");
+  PlacementUpdate update{change.id, undo ? change.before : change.after};
+  persist_placement(*widget, update.bounds);
+  to.splice(to.end(), from, std::prev(from.end()));
+  return update;
 }
 
 bool EditSession::remove(const std::string& id) {
@@ -169,6 +216,11 @@ bool EditSession::remove(const std::string& id) {
   placed_.erase(id);
   modified_.erase(id);
   reconfigured_.erase(id);
+  const auto removed_widget = [&](const auto& change) { return change.id == id; };
+  for (auto& [output, history] : placement_history_) {
+    history.undo.remove_if(removed_widget);
+    history.redo.remove_if(removed_widget);
+  }
   if (selected_ == id) selected_.clear();
   notify_supervisor();
   return widgets_.empty();

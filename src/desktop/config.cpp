@@ -632,14 +632,22 @@ void save_removal(const fs::path& source, const fs::path& destination, std::stri
 }
 
 void save_bounds(const fs::path& source, const fs::path& destination, std::string& revision,
-                 const std::string& id, BoundsPercent bounds) {
+                 const std::string& id, PlacementBounds bounds) {
   const auto root = parse_layout(revision);
   auto* entries = json_object_get(root.get(), "widgets");
   size_t index;
   json_t* entry;
   json_array_foreach(entries, index, entry) {
     if (field(entry, "id") != id) continue;
-    set_bounds(entry, bounds);
+    if (const auto* relative = std::get_if<BoundsPercent>(&bounds)) {
+      set_bounds(entry, *relative);
+    } else {
+      const auto& absolute = std::get<Bounds>(bounds);
+      if (json_object_set_new(entry, "bounds", json_pack("{s:i,s:i,s:i,s:i}",
+          "x", absolute.x, "y", absolute.y, "width", absolute.width, "height", absolute.height)) != 0)
+        throw std::runtime_error("unable to restore widget bounds");
+      json_object_del(entry, "bounds_percent");
+    }
     save_layout(source, destination, revision, serialize_layout(root.get()));
     return;
   }

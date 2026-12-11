@@ -31,7 +31,7 @@ inline bool widget_surface_became_ready(int fd) {
 struct WidgetUpdate {
   enum : std::uint32_t { placement_changed = 1, forecast_changed = 2 };
   std::uint32_t changes = 0;
-  BoundsPercent bounds{};
+  PlacementBounds bounds{};
   ForecastSnapshot forecast{};
 };
 static_assert(std::is_trivially_copyable_v<WidgetUpdate>);
@@ -51,7 +51,7 @@ inline WidgetUpdate receive_widget_updates(int fd) {
   return latest;
 }
 
-inline std::optional<BoundsPercent> receive_placement(int fd) {
+inline std::optional<PlacementBounds> receive_placement(int fd) {
   const auto update = receive_widget_updates(fd);
   if (update.changes & WidgetUpdate::placement_changed) return update.bounds;
   return std::nullopt;

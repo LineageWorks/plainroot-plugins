@@ -392,7 +392,7 @@ int supervise(const std::vector<Widget>& widgets, const std::filesystem::path& c
       if (child == children.end()) {
         children.emplace_back(program(widget), widget);
       } else {
-        changes.widgets.try_emplace(widget.id, *widget.bounds_percent);
+        changes.widgets.try_emplace(widget.id, widget.placement());
         if (child->output != widget.output) {
           child->output = widget.output;
           restart_child(*child);

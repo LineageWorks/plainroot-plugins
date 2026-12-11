@@ -181,8 +181,18 @@ msgstr "לא ניתן היה לפתוח את הגדרות הווידג׳ט"
 msgid "Could not save widget settings"
 msgstr "לא ניתן היה לשמור את הגדרות הווידג׳ט"
 
-msgid "Select a widget. Press F2 to open its settings or Delete to remove it."
-msgstr "בחרו וידג׳ט. לחצו על F2 כדי לפתוח את ההגדרות או על Delete כדי להסיר אותו."
+msgid ""
+"Select a widget. Press F2 to open its settings or Delete to remove it. "
+"Use Ctrl+Z to undo a move or resize and Ctrl+Shift+Z to redo it."
+msgstr ""
+"בחרו וידג׳ט. לחצו על F2 כדי לפתוח את ההגדרות או על Delete כדי להסיר אותו. "
+"אפשר לבטל הזזה או שינוי גודל באמצעות Ctrl+Z ולבצע אותם מחדש באמצעות Ctrl+Shift+Z."
+
+msgid "Undo widget placement"
+msgstr "ביטול שינוי המיקום של הווידג׳ט"
+
+msgid "Redo widget placement"
+msgstr "ביצוע מחדש של שינוי המיקום של הווידג׳ט"
 
 #: src/desktop/hyprland_edit_workspace.cpp:299
 msgid "Could not open the widget edit workspace."
