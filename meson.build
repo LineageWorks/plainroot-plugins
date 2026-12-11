@@ -76,7 +76,7 @@ media_dep = declare_dependency(link_with: media_lib,
 plugin_data_dir = get_option('datadir') / 'plainroot-plugins'
 desktop_support = static_library(
   'plainroot-plugin-desktop-support',
-  ['src/desktop/config.cpp', 'src/desktop/service.cpp'],
+  ['src/desktop/config.cpp', 'src/desktop/service.cpp', 'src/desktop/editor_geometry.cpp'],
   include_directories: include_directories('include'),
   cpp_args: [
     '-DPLAINROOT_PLUGIN_INSTALL_DIR="' + (get_option('prefix') / plugin_data_dir) + '"',

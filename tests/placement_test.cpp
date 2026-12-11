@@ -1,6 +1,8 @@
 #include "../src/desktop/config.hpp"
+#include "../src/desktop/editor_geometry.hpp"
 #include <plainroot/plugins/client.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -19,6 +21,52 @@ struct Temp {
 void require(bool condition, const char* message) {
   if (!condition) throw std::runtime_error(message);
 }
+
+void test_drag(const Widget& clock, const Widget& neighbor, int width, int height,
+               const std::filesystem::path& layout) {
+  std::vector<Widget> widgets{clock, neighbor};
+  const auto origin = resolve_bounds(clock, width, height);
+  const float x = origin.x + origin.width / 2, y = origin.y + origin.height / 2;
+
+  WidgetDrag jitter(clock, origin, width, height, x, y, false);
+  require(jitter.update(widgets, width, height, x + 4, y + 4) && !jitter.preview() &&
+              !jitter.finish(widgets, width, height, x + 4, y + 4),
+          "movement below six logical pixels produces no preview or placement");
+
+  WidgetDrag move(clock, origin, width, height, x, y, false);
+  require(move.update(widgets, width, height, x + 6, y) && move.preview(),
+          "six logical pixels starts the preview");
+  std::ranges::reverse(widgets);
+  const auto after_reorder = move.finish(widgets, width, height, x + 18, y + 7);
+  require(move.id() == widgets[1].id && after_reorder ==
+              Bounds{origin.x + 18, origin.y + 7, origin.width, origin.height},
+          "a move across reorder keeps the original widget identity");
+  auto revision = read_layout(layout);
+  const auto& target = find_widget(widgets, move.id());
+  save_bounds(layout, layout, revision, move.id(), edited_percent(target, origin, *after_reorder, width, height));
+  const auto saved = load_config(layout);
+  require(resolve_bounds(find_widget(saved, clock.id), width, height) == *after_reorder &&
+              resolve_bounds(find_widget(saved, neighbor.id), width, height) == resolve_bounds(neighbor, width, height),
+          "saving the reordered drag only changes the pressed widget");
+  require(!move.finish(widgets, width, height, -1, -1), "pointer departure cancels placement");
+  require(!move.finish(widgets, width - 1, height, x + 18, y + 7), "a changed output extent cancels placement");
+  auto& changed = widgets[1];
+  changed.bounds_percent = to_percent({origin.x + 10, origin.y, origin.width, origin.height}, width, height);
+  require(!move.finish(widgets, width, height, x + 18, y + 7), "a changed origin cancels placement");
+  widgets.pop_back();
+  require(!move.finish(widgets, width, height, x + 18, y + 7), "a removed target cannot move its replacement");
+
+  widgets = {clock, neighbor};
+  WidgetDrag resize(clock, origin, width, height, x, y, true);
+  const auto minimum = minimum_bounds(clock);
+  require(resize.finish(widgets, width, height, 0, 0) ==
+              Bounds{origin.x, origin.y, minimum.width, minimum.height},
+          "resizing clamps to the existing widget minimum");
+  WidgetDrag edge(clock, origin, width, height, origin.x, origin.y, false);
+  const auto placed = edge.finish(widgets, width, height, width - 1, height - 1);
+  require(placed == Bounds{width - origin.width, height - origin.height, origin.width, origin.height},
+          "moving clamps to the output edge");
+}
 }
 
 int main(int argc, char** argv) {
@@ -29,6 +77,13 @@ int main(int argc, char** argv) {
   try {
     const auto preset = load_config(argv[1]);
     const auto clock = find_widget(preset, "clock");
+    const auto neighbor = find_widget(preset, "weather");
+    const auto landscape = temporary.path / "landscape.json";
+    const auto portrait = temporary.path / "portrait.json";
+    std::filesystem::copy_file(argv[1], landscape);
+    std::filesystem::copy_file(argv[1], portrait);
+    test_drag(clock, neighbor, 1366, 768, landscape);
+    test_drag(clock, neighbor, 768, 1024, portrait);
     const auto laptop = resolve_bounds(clock, 1366, 768);
     require(laptop == Bounds{24, 24, 204, 100}, "preset resolves to its reference placement");
     auto phone = resolve_bounds(clock, 390, 844);
